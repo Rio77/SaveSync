@@ -18,7 +18,7 @@
     "typescript": "^5.7.3",
     "@rollup/plugin-typescript": "^11.1.6",
     "@rollup/plugin-node-resolve": "^15.3.1",
-    "rollup-plugin-external-globals": "^0.11.0",
+    "rollup-plugin-external-globals": "^0.13.0",
     "@rollup/plugin-replace": "^5.0.7"
   },
   "dependencies": {
