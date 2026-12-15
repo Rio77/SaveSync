@@ -87,20 +87,6 @@ interface SyncQueueJob {
   restore?: boolean;
 }
 
-function computePlannedDirection(
-  local?: GameRecord["local"],
-  remote?: GameRecord["remote"]
-): SyncDirection {
-  if (!local && !remote) return "no_save_found";
-  if (local && !remote) return "upload";
-  if (!local && remote) return "download";
-  if (local && remote) {
-    if (local.content_sha256 === remote.content_sha256) return "up_to_date";
-    return local.latest_mtime_ms >= remote.latest_mtime_ms ? "upload" : "download";
-  }
-  return "no_save_found";
-}
-
 function smartSortGames(list: GameRecord[]): GameRecord[] {
   const rank = (d: SyncDirection) => (d === "upload" || d === "download" ? 0 : d === "up_to_date" ? 1 : 2);
   return [...list].sort((a, b) => {
@@ -303,7 +289,7 @@ const Content: React.FC = () => {
         try {
           const out = job.restore
             ? await restoreBackup(job.game.game_id, job.game.save_path || null, job.game.name)
-            : await syncGame(job.game.game_id, job.mode, job.game.save_path || null, job.game.name);
+            : await syncGame(job.game.game_id, job.mode, job.game.save_path || null, job.game.name, job.game.planned_direction);
           if ("error" in out) {
             toaster.toast({ title: job.game.name, body: out.error });
             continue;
@@ -312,19 +298,20 @@ const Content: React.FC = () => {
             smartSortGames(
               prev.map((g) => {
                 if (g.game_id !== job.game.game_id) return g;
-                const local = out.local ?? g.local;
-                const remote = out.remote ?? g.remote;
+                const local = out.local;
+                const remote = job.restore ? g.remote : out.remote;
                 const backup = out.backup ?? g.backup;
                 return {
                   ...g,
                   local,
                   remote,
                   backup,
-                  planned_direction: computePlannedDirection(local, remote),
+                  planned_direction: job.restore ? "unverified" : out.next_direction,
                 };
               })
             )
           );
+          if (job.restore) await refresh(false);
           toaster.toast({ title: out.name, body: out.message });
         } catch (e) {
           toaster.toast({ title: job.game.name, body: String(e) });
@@ -336,7 +323,7 @@ const Content: React.FC = () => {
       setQueuedIds([]);
       drainingRef.current = false;
     }
-  }, []);
+  }, [refresh]);
 
   const enqueueJobs = useCallback(
     (jobs: SyncQueueJob[]) => {
@@ -598,7 +585,7 @@ const Content: React.FC = () => {
                   ? {
                       ...g,
                       remote: null,
-                      planned_direction: computePlannedDirection(g.local, null),
+                      planned_direction: g.local ? "upload" : "no_save_found",
                     }
                   : g
               )
@@ -736,7 +723,7 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.3.3",
+    version: "1.4.0",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {

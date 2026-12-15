@@ -12,7 +12,7 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 
 ## Funciones principales
 
-- **Sincronización inteligente (`Sync`, `Sincronizar todos`, `Sync ★`):** Calcula un hash SHA-256 determinista por carpeta de partidas. Si no hay cambios no transfiere nada; si difieren, elige automáticamente la versión más reciente (con opción de forzar subida o bajada).
+- **Sincronización por contenido**. SaveSync compara los hashes SHA-256 de la copia local y la nube con la última sincronización en este equipo. La lista muestra el equipo de origen y cuánto tiempo pasó desde la subida.
 - **Cola serial no bloqueante:** Permite encolar varios juegos o sincronizar favoritos (`Sync ★`) sin congelar la interfaz (favoritos, ocultar o renombrar siguen siendo instantáneos).
 - **Backup atómico y restauración:** Antes de sobrescribir una partida local crea y verifica un respaldo completo (en carpeta personalizable en PC y Deck), manteniendo 1 respaldo por juego con **Restaurar backup** en 1 clic.
 - **Detección automática (Steam y No-Steam):** Detecta juegos de Steam, prefijos Proton y carpetas de juegos externas mediante manifiesto de rutas y heurística, además de permitir elegir carpetas manualmente o añadir juegos propios.
@@ -20,6 +20,17 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 - **Protección por juego abierto (Deck y Windows):** Detecta juegos actualmente en ejecución para evitar sobrescribir partidas mientras estás jugando.
 - **Respaldo de configuración en OneDrive:** Los perfiles incluyen rutas como referencia. Solo se restauran favoritos, juegos ocultos y nombres personalizados. Las rutas y los juegos añadidos se conservan en este dispositivo.
 - **Gestor de nube y Acceso Rápido:** Muestra la cuota de OneDrive frente al uso de SaveSync, permite borrar partidas de la nube y fijar el plugin directamente en el menú `···` de Steam Deck.
+
+## Estado y selección de archivos
+
+Si solo cambió una copia, SaveSync ofrece **Subir** o **Descargar**. Si ambas cambiaron, o son distintas y falta historial, la sincronización automática omite el juego. En el menú **···** podés forzar la dirección o restaurar el backup local. Si la nube no responde, aparece **Sin verificar**. Actualizá la lista antes de decidir.
+
+Actualizá ambos equipos a 1.4.0 o posterior antes de usar la selección. Una versión anterior puede reemplazar la carpeta completa al descargar una copia parcial.
+
+1. Asigná el mismo nivel de carpeta en ambos equipos. Las rutas absolutas pueden ser distintas.
+2. En **··· → Archivos a sincronizar**, desactivá **Carpeta completa**, marcá los archivos y guardá. Si usás SaveGames, dos archivos de Book llegan como `Book/uno.sav` y `Book/dos.sav`. Si elegís Book en ambos equipos, llegan directamente ahí.
+3. Subí desde el equipo con la partida que querés conservar. Si ya hay una copia diferente y falta historial, usá **Forzar subida**. La descarga conserva los archivos ajenos a la selección, incluidos los ajustes locales. El backup local sigue siendo completo.
+4. La otra máquina adopta la selección al descargar si no tenía una lista propia. Si hay listas distintas se descargan solo los archivos en común. Mantené la misma lista en ambos lados y marcá las ranuras nuevas cuando aparezcan. Por defecto se sincroniza la carpeta completa.
 
 ## Cómo elegir la carpeta de partida
 

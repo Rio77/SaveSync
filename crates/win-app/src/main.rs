@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, RichText, Rounding, Stroke, Vec2};
 use savesync_core::backup::delete_backup;
 use savesync_core::config::AppPaths;
 use savesync_core::covers::{build_http_client, ensure_cover_cached, refresh_single_cover};
-use savesync_core::discovery::discover_games;
+use savesync_core::discovery::scan_games;
 use savesync_core::manifest::SaveManifest;
 use savesync_core::model::{
     sanitize_custom_game_id, validate_game_id, AuthState, CloudConfigOverview, CloudStorageInfo,
@@ -15,7 +15,7 @@ use savesync_core::onedrive::OneDriveClient;
 use savesync_core::running::detect_running_games_now;
 use savesync_core::steam::SteamEnvironment;
 use savesync_core::sync::{decide_sync, restore_game_backup, sync_single_game};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -108,7 +108,17 @@ struct SyncJob {
     kind: SyncJobKind,
 }
 
+struct FileDialogState {
+    id: String,
+    name: String,
+    dir: PathBuf,
+    files: savesync_core::snapshot::Selection,
+    selected: savesync_core::snapshot::Selection,
+    all: bool,
+}
+
 enum WorkerEvent {
+    Files(FileDialogState),
     Refreshed {
         auth: AuthState,
         games: Vec<GameRecord>,
@@ -195,6 +205,7 @@ struct SaveSyncApp {
     auth_cancel: Option<Arc<AtomicBool>>,
     opened_auth_url: Option<String>,
     add_dialog: Option<AddCustomDialog>,
+    files_dialog: Option<FileDialogState>,
     rename_dialog: Option<RenameDialog>,
     delete_confirm: Option<DeleteCloudConfirm>,
     sync_confirm: Option<SyncConfirmModal>,
@@ -247,6 +258,7 @@ impl SaveSyncApp {
             auth_cancel: None,
             opened_auth_url: None,
             add_dialog: None,
+            files_dialog: None,
             rename_dialog: None,
             delete_confirm: None,
             sync_confirm: None,
@@ -290,6 +302,7 @@ impl SaveSyncApp {
             match d {
                 SyncDirection::Upload | SyncDirection::Download => 0,
                 SyncDirection::UpToDate => 1,
+                SyncDirection::Unverified | SyncDirection::Conflict => 0,
                 SyncDirection::NoSaveFound => 2,
             }
         };
@@ -329,13 +342,8 @@ impl SaveSyncApp {
                     favorites: paths.favorites().unwrap_or_default(),
                     hidden_games: paths.hidden_games().unwrap_or_default(),
                 };
-                let remote = if drive.connected() {
-                    drive.list_remote_manifests().unwrap_or_default()
-                } else {
-                    BTreeMap::new()
-                };
                 let steam = SteamEnvironment::discover();
-                let games = discover_games(&paths, &manifest, &steam, &remote)
+                let games = scan_games(&paths, &manifest, &steam, &drive)
                     .map_err(|e| e.to_string())?;
                 let cloud = if fetch_cloud && drive.connected() {
                     drive.cloud_storage_info().ok()
@@ -509,9 +517,7 @@ impl SaveSyncApp {
                     SyncJobKind::Sync(mode) => {
                         let drive = OneDriveClient::new(&paths).map_err(|e| e.to_string())?;
                         let mut rec = job.game;
-                        if let Ok(Some(fresh_remote)) = drive.get_remote_manifest(&rec.game_id) {
-                            rec.remote = Some(fresh_remote);
-                        }
+                        rec.remote = drive.get_remote_manifest(&rec.game_id).map_err(|e| e.to_string())?;
                         sync_single_game(&paths, &drive, &rec, mode).map_err(|e| e.to_string())
                     }
                     SyncJobKind::Restore => {
@@ -875,7 +881,7 @@ impl SaveSyncApp {
                                 rec.local = out.local.clone();
                                 rec.remote = out.remote.clone();
                                 rec.backup = out.backup.clone();
-                                rec.planned_direction = decide_sync(rec.local.as_ref(), rec.remote.as_ref(), SyncMode::Auto);
+                                rec.planned_direction = out.next_direction;
                             }
                             self.sort_games_smart();
                             self.status_line = format!("{}: {}", out.name, out.message);
@@ -897,6 +903,7 @@ impl SaveSyncApp {
                         Err(e) => self.status_line = e,
                     }
                 }
+                WorkerEvent::Files(dialog) => self.files_dialog = Some(dialog),
                 WorkerEvent::ActionDone { refresh_after, res } => {
                     match res {
                         Ok(msg) => {
@@ -1292,6 +1299,43 @@ impl eframe::App for SaveSyncApp {
         }
 
         // Rename Game Modal
+        if let Some(mut dialog) = self.files_dialog.take() {
+            let mut open = true;
+            let mut apply = false;
+            let mut cancel = false;
+            egui::Window::new(format!("{} · {}", self.tr("Archivos a sincronizar", "Files to sync"), dialog.name))
+                .open(&mut open).default_width(480.0).collapsible(false).show(ctx, |ui| {
+                    ui.checkbox(&mut dialog.all, self.tr("Carpeta completa, incluidos archivos nuevos", "Entire folder, including new files"));
+                    ui.label(self.tr("En modo manual, solo se sincronizan los archivos marcados. Marcá también las ranuras nuevas. Los demás archivos quedan en este equipo.", "Manual mode syncs only checked files. Select new slots too. Other files stay on this device."));
+                    ui.add_enabled_ui(!dialog.all, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button(self.tr("Marcar todos", "Select all")).clicked() { dialog.selected = dialog.files.clone(); }
+                            if ui.button(self.tr("Desmarcar todos", "Clear all")).clicked() { dialog.selected.clear(); }
+                            ui.label(format!("{} / {}", dialog.selected.len(), dialog.files.len()));
+                        });
+                        egui::ScrollArea::vertical().max_height(310.0).show(ui, |ui| {
+                            for name in &dialog.files {
+                                let mut checked = dialog.selected.contains(name);
+                                if ui.checkbox(&mut checked, name.as_str()).changed() {
+                                    if checked { dialog.selected.insert(name.clone()); } else { dialog.selected.remove(name); }
+                                }
+                            }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        apply = ui.add_enabled(dialog.all || !dialog.selected.is_empty(), egui::Button::new(self.tr("Guardar", "Save"))).clicked();
+                        cancel = ui.button(self.tr("Cancelar", "Cancel")).clicked();
+                    });
+                });
+            if apply {
+                let message = self.tr("Selección guardada","Selection saved").to_owned();
+                self.spawn_action(true, move |paths| {
+                    savesync_core::sync::set_selection(paths,&dialog.id,&dialog.dir,(!dialog.all).then_some(dialog.selected)).map_err(|e|e.to_string())?;
+                    Ok(message)
+                });
+            } else if open && !cancel { self.files_dialog = Some(dialog); }
+        }
+
         if let Some(mut rdlg) = self.rename_dialog.take() {
             let mut keep = true;
             let mut action: Option<(String, bool)> = None;
@@ -1570,7 +1614,7 @@ impl SaveSyncApp {
                     }
                 }
                 SyncDirection::UpToDate => up_to_date += 1,
-                SyncDirection::NoSaveFound => {}
+                _ => {}
             }
         }
         if favorites_only && !self.games.iter().any(|g| !g.is_hidden && g.is_favorite) {
@@ -1816,11 +1860,17 @@ impl SaveSyncApp {
                                             ACCENT,
                                         ),
                                         SyncDirection::Download => (
-                                            self.tr("↓ Bajar", "↓ Download"),
-                                            Color32::from_rgb(250, 204, 21),
+                                            self.tr("↓ Descargar", "↓ Download"),
+                                            Color32::from_rgb(192, 155, 255),
+                                        ),
+                                        SyncDirection::Conflict => (
+                                            self.tr("! Ambas cambiaron", "! Both changed"), Color32::from_rgb(251,146,60),
+                                        ),
+                                        SyncDirection::Unverified => (
+                                            self.tr("? Sin verificar", "? Unverified"), Color32::from_rgb(250,204,21),
                                         ),
                                         SyncDirection::NoSaveFound => (
-                                            self.tr("Sin ruta", "No folder"),
+                                            if rec.save_path.is_some() { self.tr("Sin partida", "No save") } else { self.tr("Sin ruta","No folder") },
                                             TEXT_MUTED,
                                         ),
                                     };
@@ -1848,7 +1898,7 @@ impl SaveSyncApp {
                             let remote_txt = rec
                                 .remote
                                 .as_ref()
-                                .map(|r| format!("{} {} ({})", self.tr("Nube", "Cloud"), fmt_bytes(r.total_bytes), fmt_age(r.latest_mtime_ms, es)))
+                                .map(|r| format!("{} ↑ {} · {}", r.device_name, fmt_age(r.uploaded_at_ms, es), fmt_bytes(r.total_bytes)))
                                 .unwrap_or_else(|| self.tr("Nube —", "Cloud —").to_owned());
                             let backup_txt = if rec.backup.is_some() { "  ·  Backup ✓" } else { "" };
                             ui.label(
@@ -1897,6 +1947,26 @@ impl SaveSyncApp {
                                 }
                                 ui.separator();
                                 if let Some(ref sp) = rec.save_path {
+                                    if ui.add_enabled(!this_busy, egui::Button::new(self.tr("Archivos a sincronizar…", "Files to sync…"))).clicked() {
+                                        ui.close_menu();
+                                        let tx = self.tx.clone();
+                                        let dir = PathBuf::from(sp);
+                                        let id = rec.game_id.clone();
+                                        let name = rec.name.clone();
+                                        thread::spawn(move || {
+                                            let result = AppPaths::discover().and_then(|paths| savesync_core::sync::file_choices(&paths,&id,&dir));
+                                            let event = match result {
+                                                Ok((mut files, selected)) => {
+                                                    let all = selected.is_none();
+                                                    let selected = selected.unwrap_or_else(||files.clone());
+                                                    files.extend(selected.iter().cloned());
+                                                    WorkerEvent::Files(FileDialogState { id,name,dir,files,selected,all })
+                                                }
+                                                Err(e) => WorkerEvent::Error(e.to_string()),
+                                            };
+                                            let _ = tx.send(event);
+                                        });
+                                    }
                                     if ui.button(self.tr("📂 Abrir carpeta de partidas", "📂 Open Save Folder")).clicked() {
                                         ui.close_menu();
                                         let _ = open::that(sp);
@@ -1962,10 +2032,13 @@ impl SaveSyncApp {
                                     }
                                 }
                             } else {
-                                let can_sync = connected
-                                    && (rec.local.is_some() || rec.remote.is_some());
+                                let action = match rec.planned_direction {
+                                    SyncDirection::Upload => Some(self.tr("↑ Subir","↑ Upload")),
+                                    SyncDirection::Download => Some(self.tr("↓ Descargar","↓ Download")),
+                                    _ => None,
+                                };
                                 if ui
-                                    .add_enabled(can_sync, egui::Button::new(RichText::new("Sync").color(ACCENT).strong()))
+                                    .add_enabled(connected && action.is_some(), egui::Button::new(RichText::new(action.unwrap_or("Sync")).color(ACCENT).strong()))
                                     .clicked()
                                 {
                                     self.guarded_enqueue_sync_job(rec.clone(), SyncJobKind::Sync(SyncMode::Auto));

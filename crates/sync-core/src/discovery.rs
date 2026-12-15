@@ -4,11 +4,10 @@ use crate::covers::resolve_local_cover;
 use crate::manifest::SaveManifest;
 use crate::model::{
     normalize_title_key, sanitize_folder_game_id, GameRecord, RemoteSaveManifest, SaveSourceKind,
-    SyncDirection, SyncMode, UserConfig,
+    SyncDirection, UserConfig,
 };
-use crate::snapshot::scan_save_dir;
 use crate::steam::{steam_userdata_remote, SteamEnvironment};
-use crate::sync::decide_sync;
+use crate::sync::inspect;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -636,6 +635,23 @@ fn resolve_display_name(
     (default_name, default_alt, false)
 }
 
+pub fn scan_games(
+    paths: &AppPaths,
+    manifest: &SaveManifest,
+    steam: &SteamEnvironment,
+    drive: &crate::onedrive::OneDriveClient,
+) -> std::io::Result<Vec<GameRecord>> {
+    let remote = drive.connected().then(|| drive.list_remote_manifests().ok()).flatten();
+    let offline = remote.is_none();
+    let mut games = discover_games(paths, manifest, steam, &remote.unwrap_or_default())?;
+    if offline {
+        for game in &mut games {
+            if game.save_path.is_some() { game.planned_direction = SyncDirection::Unverified; }
+        }
+    }
+    Ok(games)
+}
+
 pub fn discover_games(
     paths: &AppPaths,
     manifest: &SaveManifest,
@@ -694,12 +710,9 @@ pub fn discover_games(
             SaveSourceKind::SteamHeuristic
         };
 
-        let local = effective_path
-            .as_deref()
-            .and_then(|p| scan_save_dir(p).ok().flatten());
         let remote = remote_games.get(&game_id).cloned();
         let backup = get_backup_info(paths, &game_id)?;
-        let planned_direction = decide_sync(local.as_ref(), remote.as_ref(), SyncMode::Auto);
+        let (local, planned_direction) = inspect(paths, &game_id, effective_path.as_deref(), remote.as_ref());
 
         let cover_path = resolve_local_cover(paths, steam, &game_id, Some(game.app_id), None)
             .map(|p| p.to_string_lossy().to_string());
@@ -818,12 +831,9 @@ pub fn discover_games(
                 SaveSourceKind::FolderHeuristic
             };
 
-            let local = effective_path
-                .as_deref()
-                .and_then(|p| scan_save_dir(p).ok().flatten());
             let remote = remote_games.get(&game_id).cloned();
             let backup = get_backup_info(paths, &game_id)?;
-            let planned_direction = decide_sync(local.as_ref(), remote.as_ref(), SyncMode::Auto);
+            let (local, planned_direction) = inspect(paths, &game_id, effective_path.as_deref(), remote.as_ref());
 
             let shortcut_app_id = shortcut.map(|s| s.app_id);
             let default_alt = shortcut
@@ -907,12 +917,9 @@ pub fn discover_games(
         } else {
             pick_best_save_dir(&candidates)
         };
-        let local = effective_path
-            .as_deref()
-            .and_then(|p| scan_save_dir(p).ok().flatten());
         let remote = remote_games.get(&custom.game_id).cloned();
         let backup = get_backup_info(paths, &custom.game_id)?;
-        let planned_direction = decide_sync(local.as_ref(), remote.as_ref(), SyncMode::Auto);
+        let (local, planned_direction) = inspect(paths, &custom.game_id, effective_path.as_deref(), remote.as_ref());
         let cover_path = resolve_local_cover(paths, steam, &custom.game_id, steam_app_id, None)
             .map(|p| p.to_string_lossy().to_string());
 
@@ -959,11 +966,8 @@ pub fn discover_games(
             continue;
         }
         let manual_path = cfg.manual_paths.get(gid).cloned();
-        let local = manual_path
-            .as_deref()
-            .and_then(|p| scan_save_dir(Path::new(p)).ok().flatten());
         let backup = get_backup_info(paths, gid)?;
-        let planned_direction = decide_sync(local.as_ref(), Some(remote), SyncMode::Auto);
+        let (local, planned_direction) = inspect(paths, gid, manual_path.as_deref().map(Path::new), Some(remote));
         let steam_app_id = gid.strip_prefix("steam_").and_then(|s| s.parse::<u32>().ok());
         let cover_path = resolve_local_cover(paths, steam, gid, steam_app_id, None)
             .map(|p| p.to_string_lossy().to_string());
@@ -1004,6 +1008,7 @@ pub fn discover_games(
         match d {
             SyncDirection::Upload | SyncDirection::Download => 0,
             SyncDirection::UpToDate => 1,
+            SyncDirection::Conflict | SyncDirection::Unverified => 0,
             SyncDirection::NoSaveFound => 2,
         }
     };

@@ -28,7 +28,24 @@ fn is_skipped_name(name: &str) -> bool {
             .any(|junk| junk.eq_ignore_ascii_case(name))
 }
 
-fn collect_sorted_files(root: &Path) -> io::Result<Vec<ScannedFile>> {
+pub type Selection = std::collections::BTreeSet<String>;
+
+pub fn file_names(root: &Path) -> io::Result<Selection> {
+    Ok(collect_sorted_files(root, None)?
+        .into_iter()
+        .map(|f| f.rel_posix)
+        .collect())
+}
+
+fn collect_sorted_files(root: &Path, selected: Option<&Selection>) -> io::Result<Vec<ScannedFile>> {
+    collect_tree(root, selected, false)
+}
+
+fn collect_tree(
+    root: &Path,
+    selected: Option<&Selection>,
+    preserve: bool,
+) -> io::Result<Vec<ScannedFile>> {
     match fs::symlink_metadata(root) {
         Ok(meta) if meta.is_dir() && !is_link(&meta) => {}
         Ok(_) => {
@@ -43,7 +60,14 @@ fn collect_sorted_files(root: &Path) -> io::Result<Vec<ScannedFile>> {
 
     let mut collected = Vec::new();
     let mut total_bytes: u64 = 0;
-    walk_recursive(root, Path::new(""), &mut total_bytes, &mut collected)?;
+    walk_recursive(
+        root,
+        Path::new(""),
+        &mut total_bytes,
+        &mut collected,
+        selected,
+        preserve,
+    )?;
     collected.sort_by(|a, b| a.rel_posix.cmp(&b.rel_posix));
     Ok(collected)
 }
@@ -53,6 +77,8 @@ fn walk_recursive(
     rel: &Path,
     total_bytes: &mut u64,
     out: &mut Vec<ScannedFile>,
+    selected: Option<&Selection>,
+    preserve: bool,
 ) -> io::Result<()> {
     let dir = if rel.as_os_str().is_empty() {
         base.to_path_buf()
@@ -68,12 +94,17 @@ fn walk_recursive(
     for entry in entries {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if is_skipped_name(&name_str) {
+        if !preserve && is_skipped_name(&name_str) {
             continue;
         }
         let abs = entry.path();
         let meta = fs::symlink_metadata(&abs)?;
-        if is_link(&meta) {
+        if is_link(&meta) || !(meta.is_file() || meta.is_dir()) {
+            if preserve {
+                return Err(io::Error::other(
+                    "Cannot safely retain links or special files",
+                ));
+            }
             continue;
         }
         let next_rel = if rel.as_os_str().is_empty() {
@@ -82,8 +113,12 @@ fn walk_recursive(
             rel.join(&name)
         };
         if meta.is_dir() {
-            walk_recursive(base, &next_rel, total_bytes, out)?;
+            walk_recursive(base, &next_rel, total_bytes, out, selected, preserve)?;
         } else if meta.is_file() {
+            let rel_posix = to_posix_rel(&next_rel)?;
+            if selected.is_some_and(|names| !names.contains(&rel_posix)) {
+                continue;
+            }
             if out.len() >= MAX_SAVE_FILES {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -91,9 +126,9 @@ fn walk_recursive(
                 ));
             }
             let size = meta.len();
-            *total_bytes = total_bytes.checked_add(size).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "Save size overflow")
-            })?;
+            *total_bytes = total_bytes
+                .checked_add(size)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Save size overflow"))?;
             if *total_bytes > MAX_SAVE_BYTES as u64 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -106,8 +141,12 @@ fn walk_recursive(
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
                 .unwrap_or(0);
-            let file_sha = sha256_file(&abs)?;
-            let rel_posix = to_posix_rel(&next_rel)?;
+            let file_sha = if preserve {
+                String::new()
+            } else {
+                sha256_file(&abs)?
+            };
+
             out.push(ScannedFile {
                 rel_posix,
                 abs_path: abs,
@@ -157,14 +196,24 @@ fn sha256_file(path: &Path) -> io::Result<String> {
 }
 
 pub fn scan_save_dir(dir: &Path) -> io::Result<Option<LocalSaveSummary>> {
-    let files = collect_sorted_files(dir)?;
+    scan_selected(dir, None)
+}
+
+pub fn scan_selected(
+    dir: &Path,
+    selected: Option<&Selection>,
+) -> io::Result<Option<LocalSaveSummary>> {
+    summarize(dir, &collect_sorted_files(dir, selected)?)
+}
+
+fn summarize(dir: &Path, files: &[ScannedFile]) -> io::Result<Option<LocalSaveSummary>> {
     if files.is_empty() {
         return Ok(None);
     }
     let mut tree_hasher = Sha256::new();
     let mut total_bytes: u64 = 0;
     let mut latest_mtime_ms: u64 = 0;
-    for f in &files {
+    for f in files {
         total_bytes = total_bytes.saturating_add(f.size);
         latest_mtime_ms = latest_mtime_ms.max(f.mtime_ms);
         tree_hasher.update(f.rel_posix.as_bytes());
@@ -183,16 +232,23 @@ pub fn scan_save_dir(dir: &Path) -> io::Result<Option<LocalSaveSummary>> {
 }
 
 pub fn pack_save_dir(dir: &Path, archive_dest: &Path) -> io::Result<LocalSaveSummary> {
-    let files = collect_sorted_files(dir)?;
+    pack_selected(dir, archive_dest, None)
+}
+
+pub fn pack_selected(
+    dir: &Path,
+    archive_dest: &Path,
+    selected: Option<&Selection>,
+) -> io::Result<LocalSaveSummary> {
+    let files = collect_sorted_files(dir, selected)?;
     if files.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "No save files found to pack",
         ));
     }
-    let summary = scan_save_dir(dir)?.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, "No save files found to pack")
-    })?;
+    let summary = summarize(dir, &files)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No save files found to pack"))?;
 
     if let Some(parent) = archive_dest.parent() {
         fs::create_dir_all(parent)?;
@@ -265,7 +321,10 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
                 match comp {
                     Component::Normal(s) => {
                         let ss = s.to_string_lossy();
-                        if is_skipped_name(&ss) || ss.contains([':', '\\']) || ss.ends_with([' ', '.']) {
+                        if is_skipped_name(&ss)
+                            || ss.contains([':', '\\'])
+                            || ss.ends_with([' ', '.'])
+                        {
                             return Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
                                 "Unsafe path component in archive",
@@ -312,7 +371,10 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
             }
             let mut out = File::create_new(&target)?;
             if io::copy(&mut entry, &mut out)? != size {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Incomplete save file"));
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Incomplete save file",
+                ));
             }
             out.sync_all()?;
         }
@@ -330,4 +392,38 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
         let _ = fs::remove_dir_all(dest_dir);
     }
     res
+}
+
+// Only paths enumerated from the local tree or the validated staging tree are used for I/O.
+pub(crate) fn merge_selected(
+    local: &Path,
+    incoming: &Path,
+    selected: &Selection,
+) -> io::Result<()> {
+    let mut found = false;
+    for file in collect_sorted_files(incoming, None)? {
+        if selected.contains(&file.rel_posix) {
+            found = true;
+        } else {
+            fs::remove_file(file.abs_path)?;
+        }
+    }
+    if !found {
+        return Err(io::Error::other("No selected files in this snapshot"));
+    }
+    for file in collect_tree(local, None, true)? {
+        if !selected.contains(&file.rel_posix) {
+            let dest = incoming.join(
+                file.abs_path
+                    .strip_prefix(local)
+                    .map_err(io::Error::other)?,
+            );
+            fs::create_dir_all(dest.parent().unwrap())?;
+            let mut target = File::create_new(dest)?;
+            let mut source = File::open(file.abs_path)?;
+            io::copy(&mut source, &mut target)?;
+            target.set_modified(source.metadata()?.modified()?)?;
+        }
+    }
+    Ok(())
 }

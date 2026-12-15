@@ -108,13 +108,19 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
         "scan" => {
             let manifest = SaveManifest::load_default();
             let steam = SteamEnvironment::discover();
-            let remote = if drive.connected() {
-                drive.list_remote_manifests().unwrap_or_default()
-            } else {
-                BTreeMap::new()
-            };
-            let games = discover_games(&paths, &manifest, &steam, &remote)?;
+            let games = savesync_core::discovery::scan_games(&paths,&manifest,&steam,&drive)?;
             Ok(serde_json::to_value(games)?)
+        }
+        "files" | "set-files" => {
+            let id = require_flag(args,"--game")?;
+            let dir = PathBuf::from(require_flag(args,"--save-path")?);
+            if cmd == "set-files" {
+                let selected = serde_json::from_reader(io::stdin().lock())?;
+                savesync_core::sync::set_selection(&paths,&id,&dir,selected)?;
+                return Ok(serde_json::json!({"ok": true}));
+            }
+            let (files,selected) = savesync_core::sync::file_choices(&paths,&id,&dir)?;
+            Ok(serde_json::json!({"files": files,"selected": selected}))
         }
         "sync" => {
             if !drive.connected() {
@@ -149,7 +155,11 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                     local: None,
                     remote,
                     backup: None,
-                    planned_direction: SyncDirection::UpToDate,
+                    planned_direction: match flag_val(args, "--expected").as_deref() {
+                        Some("upload") => SyncDirection::Upload,
+                        Some("download") => SyncDirection::Download,
+                        _ => SyncDirection::UpToDate,
+                    },
                     is_favorite: false,
                     is_hidden: false,
                     has_custom_name: false,

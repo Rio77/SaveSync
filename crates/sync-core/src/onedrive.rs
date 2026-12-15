@@ -270,7 +270,7 @@ impl OneDriveClient {
         if out.len() > limit {
             return Err(err("OneDrive response exceeded limit"));
         }
-        if missing_is_empty && status.code() == Some(3) {
+        if missing_is_empty && matches!(status.code(), Some(3 | 4)) {
             return Ok(b"[]".to_vec());
         }
         if !status.success() {
@@ -336,10 +336,8 @@ impl OneDriveClient {
         }
 
         let mut out = BTreeMap::new();
-        let Ok(entries) = fs::read_dir(&cache_dir) else {
-            return Ok(out);
-        };
-        for entry in entries.flatten() {
+        for entry in fs::read_dir(&cache_dir)? {
+            let entry = entry?;
             if !entry.path().is_dir() {
                 continue;
             }
@@ -348,14 +346,13 @@ impl OneDriveClient {
                 continue;
             }
             let manifest_file = entry.path().join("manifest.json");
-            let Ok(bytes) = fs::read(&manifest_file) else {
-                continue;
-            };
-            if let Ok(m) = serde_json::from_slice::<RemoteSaveManifest>(&bytes) {
-                if m.game_id == game_id {
-                    out.insert(game_id, m);
-                }
+            if !manifest_file.try_exists()? { continue; }
+            let bytes = fs::read(&manifest_file)?;
+            let m: RemoteSaveManifest = serde_json::from_slice(&bytes)?;
+            if m.game_id != game_id || bytes.len() > 256 * 1024 {
+                return Err(err("Invalid cloud manifest"));
             }
+            out.insert(game_id, m);
         }
         Ok(out)
     }
@@ -365,7 +362,7 @@ impl OneDriveClient {
         let path = format!("{REMOTE_ROOT}/{game_id}/manifest.json");
         match self.read_cmd(&["cat", &path], 256 * 1024, true) {
             Ok(bytes) => {
-                if bytes == b"[]" || bytes.is_empty() {
+                if bytes == b"[]" {
                     return Ok(None);
                 }
                 match serde_json::from_slice::<RemoteSaveManifest>(&bytes) {
@@ -374,10 +371,10 @@ impl OneDriveClient {
                         let _ = write_atomic(&cache_file, &bytes);
                         Ok(Some(m))
                     }
-                    _ => Ok(None),
+                    _ => Err(err("Invalid cloud manifest")),
                 }
             }
-            Err(_) => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
@@ -388,6 +385,8 @@ impl OneDriveClient {
         manifest: &RemoteSaveManifest,
     ) -> io::Result<()> {
         validate_game_id(game_id)?;
+        let manifest_bytes = serde_json::to_vec(manifest)?;
+        if manifest_bytes.len() > 256 * 1024 { return Err(err("File selection too large")); }
         let remote_archive = format!("{REMOTE_ROOT}/{game_id}/snapshot.tar.gz");
         let status = self
             .command("10s", "120s", "2")?
@@ -400,7 +399,6 @@ impl OneDriveClient {
             return Err(err("Failed to upload save archive to OneDrive"));
         }
 
-        let manifest_bytes = serde_json::to_vec(manifest)?;
         let remote_manifest = format!("{REMOTE_ROOT}/{game_id}/manifest.json");
         self.rcat_bytes(&remote_manifest, &manifest_bytes)
             .map_err(|_| err("Failed to write cloud save manifest"))?;

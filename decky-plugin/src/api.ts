@@ -1,6 +1,6 @@
 import { callable } from "@decky/api";
 
-export type SyncDirection = "up_to_date" | "upload" | "download" | "no_save_found";
+export type SyncDirection = "up_to_date" | "upload" | "download" | "no_save_found" | "conflict" | "unverified";
 export type SyncMode = "auto" | "force_upload" | "force_download";
 export type SaveSourceKind =
   | "steam_auto"
@@ -67,6 +67,7 @@ export interface SyncOutcome {
   game_id: string;
   name: string;
   direction: SyncDirection;
+  next_direction: SyncDirection;
   replaced: boolean;
   backup_created: boolean;
   local?: LocalSaveSummary | null;
@@ -181,7 +182,7 @@ export const startAuth = callable<[], { started: boolean }>("start_auth");
 export const cancelAuth = callable<[], { cancelled: boolean }>("cancel_auth");
 export const disconnectCloud = callable<[], { ok: boolean; message: string }>("disconnect");
 export const scanGames = callable<[], GameRecord[]>("scan_games");
-export const syncGame = callable<[game_id: string, mode?: string, save_path?: string | null, game_name?: string | null], SyncOutcome | { error: string }>("sync_game");
+export const syncGame = callable<[game_id: string, mode?: string, save_path?: string | null, game_name?: string | null, expected?: SyncDirection], SyncOutcome | { error: string }>("sync_game");
 export const syncAll = callable<[favorites_only?: boolean], SyncAllReport>("sync_all");
 export const restoreBackup = callable<[game_id: string, save_path?: string | null, game_name?: string | null], SyncOutcome | { error: string }>("restore_backup");
 export const deleteLocalBackup = callable<[game_id: string], { ok: boolean }>("delete_local_backup");
@@ -204,3 +205,8 @@ export const refreshCover = callable<[game_id: string], { ok: boolean; cover_dat
 export const backupConfigCloud = callable<[], DeviceConfigBackup>("backup_config_cloud");
 export const listCloudConfigs = callable<[], CloudConfigOverview>("list_cloud_configs");
 export const restoreConfigCloud = callable<[profile_id?: string, shared_only?: boolean], ConfigRestoreOutcome>("restore_config_cloud");
+
+export const syncFiles = callable<
+  [gameId: string, path: string, save: boolean, files: string[] | null],
+  { files?: string[]; selected?: string[] | null; error?: string }
+>("sync_files");

@@ -32,6 +32,7 @@ import { GameRecord, SyncMode } from "../api";
 import { formatAge, formatBytes, useI18n } from "../i18n";
 import { ActionMenuItem, ActionMenuModal } from "./ActionMenuModal";
 import { AddCustomModal } from "./AddCustomModal";
+import { FilesModal } from "./FilesModal";
 import { GameFoldersModal } from "./GameFoldersModal";
 import { RenameGameModal } from "./RenameGameModal";
 
@@ -197,7 +198,7 @@ export const GamesTab: React.FC<Props> = ({
       void pickManualFolder(game);
       return;
     }
-    if (!thisSyncBusy && connected && (game.local || game.remote)) {
+    if (!thisSyncBusy && connected && ["upload","download"].includes(game.planned_direction)) {
       if (game.planned_direction === "download") {
         guardedOverwrite(game, () => onSyncOne(game, "auto"));
       } else {
@@ -254,10 +255,17 @@ export const GamesTab: React.FC<Props> = ({
     const thisSyncBusy = activeSyncId === game.game_id || queuedSet.has(game.game_id);
     const items: ActionMenuItem[] = [
       {
+        id: "files",
+        label: isEs ? "Archivos a sincronizar…" : "Files to sync…",
+        icon: <FaCheck size={11} />,
+        disabled: thisSyncBusy || !hasSaveDir,
+        onSelect: () => showModal(<FilesModal game={game} onSaved={onRefresh} />),
+      },
+      {
         id: "sync",
-        label: T.syncOneBtn,
+        label: game.planned_direction === "upload" ? T.statusUpload : game.planned_direction === "download" ? T.statusDownload : T.syncOneBtn,
         icon: <FaSync size={11} color="#38bdf8" />,
-        disabled: thisSyncBusy || !connected || !hasSaveDir || (!game.local && !game.remote),
+        disabled: thisSyncBusy || !connected || !hasSaveDir || !["upload","download"].includes(game.planned_direction),
         onSelect: () => {
           if (game.planned_direction === "download") {
             guardedOverwrite(game, () => onSyncOne(game, "auto"));
@@ -616,16 +624,20 @@ export const GamesTab: React.FC<Props> = ({
                 : game.planned_direction === "upload"
                   ? { label: T.statusUpload, color: "#7dd3fc", bg: "rgba(56,189,248,0.2)", icon: <FaArrowUp size={8} /> }
                   : game.planned_direction === "download"
-                    ? { label: T.statusDownload, color: "#fde047", bg: "rgba(234,179,8,0.2)", icon: <FaArrowDown size={8} /> }
-                    : { label: T.statusNoSave, color: "#94a3b8", bg: "rgba(100,116,139,0.2)", icon: null };
+                    ? { label: T.statusDownload, color: "#d8b4fe", bg: "rgba(168,85,247,0.2)", icon: <FaArrowDown size={8} /> }
+                    : game.planned_direction === "conflict"
+                      ? { label: isEs ? "Ambas cambiaron" : "Both changed", color: "#fdba74", bg: "#713f12", icon: "!" }
+                      : game.planned_direction === "unverified"
+                        ? { label: isEs ? "Sin verificar" : "Unverified", color: "#fde047", bg: "#59440f", icon: "?" }
+                        : { label: game.save_path ? T.statusNoSave : isEs ? "Sin ruta" : "No folder", color: "#94a3b8", bg: "rgba(100,116,139,0.2)", icon: null };
 
             const localText = game.local
               ? `${T.localLabel} ${formatAge(game.local.latest_mtime_ms, isEs)}`
               : `${T.localLabel} —`;
             const cloudText = game.remote
-              ? `${T.cloudLabel} ${formatAge(game.remote.latest_mtime_ms, isEs)}`
+              ? `↑ ${formatAge(game.remote.uploaded_at_ms, isEs)} · ${game.remote.device_name}`
               : `${T.cloudLabel} —`;
-            const metaLine = `${localText} · ${cloudText}${game.backup ? " · ✓" : ""}`;
+            const metaLine = `${cloudText} · ${localText}${game.backup ? " · ✓" : ""}`;
 
             return (
               <Focusable
@@ -635,7 +647,9 @@ export const GamesTab: React.FC<Props> = ({
                 noFocusRing
                 className={`ss-card-btn ${running ? "ss-running" : ""}`}
                 focusClassName="ss-focus"
-                onOKActionDescription={game.save_path ? T.syncOneBtn : T.chooseFolderShort}
+                onOKActionDescription={!game.save_path ? T.chooseFolderShort
+                  : game.planned_direction === "upload" ? T.statusUpload
+                  : game.planned_direction === "download" ? T.statusDownload : T.optionsHint}
                 onMenuActionDescription={T.optionsHint}
                 onSecondaryActionDescription={game.is_favorite ? T.unpinFavoriteBtn : T.pinFavoriteBtn}
                 onClick={() => handlePrimaryPress(game)}

@@ -59,8 +59,8 @@ function buildStrings(isEs: boolean) {
     sortRecent: isEs ? "Recientes" : "Recent",
     statusUpToDate: isEs ? "Al día" : "Synced",
     statusUpload: isEs ? "Subir" : "Upload",
-    statusDownload: isEs ? "Bajar" : "Download",
-    statusNoSave: isEs ? "Sin ruta" : "No folder",
+    statusDownload: isEs ? "Descargar" : "Download",
+    statusNoSave: isEs ? "Sin partida" : "No save",
     chooseSaveSubfolder: isEs
       ? "Entrá en pfx y elegí la carpeta de partidas del juego."
       : "Open pfx and select the game's save folder inside it.",

@@ -168,7 +168,10 @@ fn sync_skips_identical_and_picks_newest_with_single_backup() {
     assert!(sync_single_game(&deck_paths, &cloud, &inconsistent, SyncMode::ForceDownload).is_err());
     assert_eq!(fs::read(deck_save.join("slot1.dat")).unwrap(), b"DECK_OLD_SAVE");
     assert!(get_backup_info(&deck_paths, "steam_367520").unwrap().is_none());
-    let dl1 = sync_single_game(&deck_paths, &cloud, &deck_rec, SyncMode::Auto).unwrap();
+    let initial = sync_single_game(&deck_paths, &cloud, &deck_rec, SyncMode::Auto).unwrap();
+    assert_eq!(initial.direction, SyncDirection::Unverified);
+    assert!(!initial.replaced);
+    let dl1 = sync_single_game(&deck_paths, &cloud, &deck_rec, SyncMode::ForceDownload).unwrap();
     assert_eq!(dl1.direction, SyncDirection::Download);
     assert!(dl1.backup_created);
     assert_eq!(fs::read(deck_save.join("slot1.dat")).unwrap(), b"PC_SAVE_V1");

@@ -64,6 +64,7 @@ class Plugin:
         *args: str,
         timeout: int = 120,
         lock_kind: str | None = None,
+        payload: str | None = None,
     ) -> Any:
         core = self._core_bin()
         if not core.is_file():
@@ -81,6 +82,7 @@ class Plugin:
                 proc = subprocess.run(
                     [str(core), *args],
                     env=env,
+                    input=payload,
                     capture_output=True,
                     text=True,
                     timeout=timeout,
@@ -90,6 +92,7 @@ class Plugin:
             proc = subprocess.run(
                 [str(core), *args],
                 env=env,
+                input=payload,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -201,18 +204,30 @@ class Plugin:
         except (RuntimeError, OSError) as error:
             return {"error": str(error)}
 
+    async def sync_files(self, game_id: str, path: str, save: bool, files: list[str] | None = None) -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(
+                self._run_core, "set-files" if save else "files", "--game", game_id,
+                "--save-path", path, lock_kind="sync", payload=json.dumps(files) if save else None,
+            )
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            return {"error": str(error)}
+
     async def sync_game(
         self,
         game_id: str,
         mode: str = "auto",
         save_path: str | None = None,
         game_name: str | None = None,
+        expected: str | None = None,
     ) -> dict[str, Any]:
         args = ["sync", "--game", str(game_id), "--mode", str(mode or "auto")]
         if save_path and save_path.strip():
             args.extend(["--save-path", save_path.strip()])
         if game_name and game_name.strip():
             args.extend(["--name", game_name.strip()])
+        if expected in ("upload", "download"):
+            args.extend(["--expected", expected])
         return await self._run_save_job(args, 180)
 
     async def sync_all(self, favorites_only: bool = False) -> dict[str, Any]:

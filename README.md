@@ -12,7 +12,7 @@ No central server, no account database, no background polling — your saves go 
 
 ## Key Features
 
-- **Smart On-Demand Sync (`Sync`, `Sync All`, `Sync ★`):** Computes a deterministic SHA-256 content hash per save folder. Identical saves are skipped; differing saves automatically select the newest version (newest-mtime wins, with optional force upload/download).
+- **Content-based sync** compares SHA-256 hashes of local and cloud files against the last successful sync on this device. Each row shows which device uploaded the cloud copy and how long ago.
 - **Non-Blocking Serial Queue:** Queue multiple games at once or pin **Favorites ★** (`Sync ★`) without freezing the UI (`Hide` / `Favorite` / `Rename` remain instant).
 - **Atomic Local Backup & Restore:** Creates and verifies a compressed backup before replacing any local save (customizable backup folder on both PC and Deck), keeping 1 backup slot per game with 1-click **Restore Backup**.
 - **Automatic Discovery (Steam & Non-Steam):** Resolves Steam, Proton prefixes, and custom game folders using an embedded save-path manifest plus heuristics, alongside manual folder selection and custom game entries.
@@ -20,6 +20,17 @@ No central server, no account database, no background polling — your saves go 
 - **Running Game Guard (Deck & Windows):** Detects currently running games and warns/skips overwrites while a game is open.
 - **OneDrive Config Backup:** Profiles include paths for reference. Only favorites, hidden games and custom names are restored. Paths and custom games stay local.
 - **OneDrive Storage Manager & Quick Access:** Displays overall OneDrive quota vs. SaveSync usage, deletes individual cloud saves, and pins SaveSync directly in Steam's Quick Access bar (`···`).
+
+## Status and file selection
+
+When only one copy changes, SaveSync suggests **Upload** or **Download**. Automatic sync skips games when both copies changed or when they differ without shared history. Use **···** to force a direction or restore the local backup. An unavailable cloud also shows **Unverified**. Refresh before deciding.
+
+Update both devices to 1.4.0 or later before using file selection. Earlier versions can replace the entire folder when downloading a partial snapshot.
+
+1. Choose the same folder level on both devices. Absolute paths can differ.
+2. Open **··· → Files to sync**, turn off **Entire folder**, check the files and save. With SaveGames as the root, two files under Book arrive as `Book/one.sav` and `Book/two.sav`. With Book as the root on both devices they arrive directly in Book.
+3. Upload from the device with the save you want to keep. If the cloud already holds a different copy and there is no shared history, use **Force Upload**. Downloads leave unselected files such as local settings intact. Local backups still include the full save.
+4. A device without its own list adopts the selection on download. Different lists download only files in common. Keep both lists aligned and check new slots as they appear. The default is to sync the entire folder.
 
 ## Choosing a save folder
 

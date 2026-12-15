@@ -55,6 +55,8 @@ export const ActionMenuModal: React.FC<Props> = ({ title, subtitle, items, close
           {subtitle ? (
             <span
               style={{
+                direction: "rtl",
+                textAlign: "left",
                 fontSize: "11px",
                 color: "#94a3b8",
                 overflow: "hidden",
@@ -62,7 +64,7 @@ export const ActionMenuModal: React.FC<Props> = ({ title, subtitle, items, close
                 whiteSpace: "nowrap",
               }}
             >
-              {subtitle}
+              <bdi dir="ltr">{subtitle}</bdi>
             </span>
           ) : null}
         </div>

@@ -66,6 +66,8 @@ pub enum SyncDirection {
     Upload,
     Download,
     NoSaveFound,
+    Unverified,
+    Conflict,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +111,8 @@ pub struct RemoteSaveManifest {
     pub compressed_bytes: u64,
     pub file_count: usize,
     pub device_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_files: Option<std::collections::BTreeSet<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +163,7 @@ pub struct SyncOutcome {
     pub game_id: String,
     pub name: String,
     pub direction: SyncDirection,
+    pub next_direction: SyncDirection,
     pub replaced: bool,
     pub backup_created: bool,
     pub local: Option<LocalSaveSummary>,
