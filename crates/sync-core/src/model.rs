@@ -135,6 +135,9 @@ pub struct GameRecord {
     pub cover_path: Option<String>,
     #[serde(default)]
     pub install_dir: Option<String>,
+    /// Starting directory for the picker only. Never a save destination.
+    #[serde(default)]
+    pub proton_prefix: Option<String>,
     pub source: SaveSourceKind,
     pub save_path: Option<String>,
     pub manual_path: Option<String>,

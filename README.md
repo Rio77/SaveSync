@@ -21,6 +21,12 @@ No central server, no account database, no background polling — your saves go 
 - **OneDrive Config Backup:** Profiles include paths for reference. Only favorites, hidden games and custom names are restored. Paths and custom games stay local.
 - **OneDrive Storage Manager & Quick Access:** Displays overall OneDrive quota vs. SaveSync usage, deletes individual cloud saves, and pins SaveSync directly in Steam's Quick Access bar (`···`).
 
+## Choosing a save folder
+
+On Windows, SaveSync searches Documents and the OneDrive folders `Documentos/My Games` and `Documents/My Games`. Manual paths take precedence. For Dragon Quest VII Reimagined choose `release/Saved/SaveGames` to include the `Book` subfolder.
+
+On Steam Deck, if a save path is missing, the folder picker opens at the game's `steamapps/compatdata/<id>/pfx` when available. Navigate to the actual save folder before confirming. If the game has yet to create its prefix, launch it once and rescan.
+
 ## Installation
 
 ### Steam Deck (Decky Loader)
@@ -51,8 +57,8 @@ No central server, no account database, no background polling — your saves go 
 On each push to main, GitHub Actions tests both targets, audits dependencies and builds both ZIPs. Only the official main workflow can produce the **SaveSync-verified** artifact here. Download and extract that outer artifact, then verify each inner ZIP with GitHub CLI before installing it.
 
 ```powershell
-gh attestation verify SaveSync-Decky-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
-gh attestation verify SaveSync-Windows-x64-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Decky-v1.3.3.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.3.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
 ```
 
 Use the filename for your version. Check the source commit in the result. SHA256SUMS detects corrupted downloads. Local builds have no GitHub attestation unless their bytes match an attested artifact. This workflow never publishes a Release.

@@ -26,9 +26,17 @@ pub struct SteamShortcut {
 #[derive(Clone, Debug, Default)]
 pub struct SteamEnvironment {
     pub steam_roots: Vec<PathBuf>,
+    pub libraries: Vec<PathBuf>,
     pub user_ids: Vec<String>,
     pub games: Vec<SteamInstalledGame>,
     pub shortcuts: Vec<SteamShortcut>,
+}
+
+fn find_prefix(libraries: &[PathBuf], app_id: u32) -> Option<PathBuf> {
+    libraries.iter().find_map(|lib| {
+        let path = lib.join("steamapps/compatdata").join(app_id.to_string()).join("pfx");
+        path.is_dir().then_some(path)
+    })
 }
 
 impl SteamEnvironment {
@@ -94,7 +102,8 @@ impl SteamEnvironment {
                         name,
                         install_dir,
                         library_path: lib.clone(),
-                        proton_prefix: pfx.is_dir().then_some(pfx),
+                        proton_prefix: pfx.is_dir().then_some(pfx)
+                            .or_else(|| find_prefix(&libraries, app_id)),
                         is_non_steam: false,
                     });
                 }
@@ -107,13 +116,7 @@ impl SteamEnvironment {
                 let sc_path = root.join("userdata").join(uid).join("config/shortcuts.vdf");
                 if let Ok(data) = fs::read(&sc_path) {
                     for (app_id, name, exe, start_dir) in parse_shortcuts_vdf(&data) {
-                        let proton_prefix = libraries.iter().find_map(|lib| {
-                            let pfx = lib
-                                .join("steamapps/compatdata")
-                                .join(app_id.to_string())
-                                .join("pfx");
-                            pfx.is_dir().then_some(pfx)
-                        });
+                        let proton_prefix = find_prefix(&libraries, app_id);
                         shortcuts_by_id
                             .entry(app_id)
                             .and_modify(|existing| {
@@ -135,10 +138,15 @@ impl SteamEnvironment {
 
         Self {
             steam_roots,
+            libraries,
             user_ids: user_ids_set.into_iter().collect(),
             games: games_by_id.into_values().collect(),
             shortcuts: shortcuts_by_id.into_values().collect(),
         }
+    }
+
+    pub fn prefix_for_id(&self, app_id: u32) -> Option<PathBuf> {
+        find_prefix(&self.libraries, app_id)
     }
 
     pub fn find_shortcut_for_dir(&self, game_dir: &Path) -> Option<&SteamShortcut> {

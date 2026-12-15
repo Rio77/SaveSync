@@ -106,6 +106,7 @@ fn sync_skips_identical_and_picks_newest_with_single_backup() {
         alt_name: None,
         cover_path: None,
         install_dir: None,
+        proton_prefix: None,
         source: savesync_core::model::SaveSourceKind::SteamAuto,
         save_path: Some(pc_save.to_string_lossy().into()),
         manual_path: None,
@@ -149,6 +150,7 @@ fn sync_skips_identical_and_picks_newest_with_single_backup() {
         alt_name: None,
         cover_path: None,
         install_dir: None,
+        proton_prefix: None,
         source: savesync_core::model::SaveSourceKind::SteamAuto,
         save_path: Some(deck_save.to_string_lossy().into()),
         manual_path: None,
@@ -400,9 +402,9 @@ fn discovers_non_steam_game_roots_with_shortcuts_and_in_folder_saves() {
         win: if cfg!(windows) { vec![visions_save.to_string_lossy().into_owned()] } else { vec!["<winDocuments>/My Games/Visions of Mana/Saved/SaveGames".into()] },
         linux: vec![],
     };
-    by_steam.insert(2499860, vom_entry.clone());
+    by_steam.insert(2490990, vom_entry.clone());
     let mut by_steam_title = std::collections::HashMap::new();
-    by_steam_title.insert("visionsofmana".into(), (2499860, vom_entry));
+    by_steam_title.insert("visionsofmana".into(), (2490990, vom_entry));
 
     let manifest = SaveManifest {
         by_steam_id: by_steam,
@@ -424,14 +426,21 @@ fn discovers_non_steam_game_roots_with_shortcuts_and_in_folder_saves() {
     // Darkest Dungeon II must NOT falsely match "ark"
     let dd2 = games.iter().find(|g| g.game_id == "steam_1940340").unwrap();
     assert_eq!(dd2.save_path, None);
+    assert_eq!(
+        dd2.proton_prefix.as_deref().map(Path::new),
+        steam.games.iter().find(|g| g.app_id == dd2_appid).unwrap().proton_prefix.as_deref()
+    );
+    assert!(dd2.proton_prefix.is_some());
 
-    // Visions of Mana must map to canonical Steam manifest ID "steam_2499860" and find save inside shortcut Proton prefix
-    let vom = games.iter().find(|g| g.game_id == "steam_2499860").unwrap();
+    // Visions of Mana must map to canonical Steam manifest ID "steam_2490990" and find save inside shortcut Proton prefix
+    let vom = games.iter().find(|g| g.game_id == "steam_2490990").unwrap();
+    assert_eq!(vom.proton_prefix.as_deref().map(Path::new), steam.shortcuts[0].proton_prefix.as_deref());
     assert_eq!(vom.source, savesync_core::model::SaveSourceKind::FolderAuto);
     assert_eq!(vom.local.as_ref().unwrap().file_count, 1);
 
     // Non-manifest games must map to folder_<slug> and find in-folder saves
     let recomp = games.iter().find(|g| g.game_id == "folder_myrecomp").unwrap();
+    assert!(recomp.proton_prefix.is_none());
     assert_eq!(recomp.source, savesync_core::model::SaveSourceKind::FolderHeuristic);
     assert_eq!(recomp.local.as_ref().unwrap().file_count, 1);
 
@@ -641,6 +650,7 @@ fn running_game_detection_matches_install_dir_and_ignores_helpers() {
         alt_name: None,
         cover_path: None,
         install_dir: install_dir.map(str::to_owned),
+        proton_prefix: None,
         source: savesync_core::model::SaveSourceKind::FolderAuto,
         save_path: Some(r"C:\Saves\Game".into()),
         manual_path: None,
@@ -807,4 +817,26 @@ fn duplicate_archive_files_do_not_overwrite_each_other() {
     let err = unpack_save_archive_safe(&archive, &output).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     assert!(!output.exists());
+}
+
+#[test]
+fn missing_save_uses_prefix_from_another_steam_library_for_picker_only() {
+    let root = temp_dir("pfx_picker");
+    let paths = AppPaths::from_root(root.join("profile")).unwrap();
+    let steam_root = root.join("Steam");
+    let library = root.join("SD Card");
+    let prefix = library.join("steamapps/compatdata/1234567/pfx");
+    fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    fs::create_dir_all(steam_root.join("steamapps")).unwrap();
+    fs::write(steam_root.join("steamapps/appmanifest_1234567.acf"),
+        r#""AppState" { "appid" "1234567" "name" "SaveSyncFixture123" "installdir" "Fixture" }"#).unwrap();
+    fs::write(steam_root.join("steamapps/libraryfolders.vdf"),
+        format!(r#""libraryfolders" {{ "1" {{ "path" "{}" }} }}"#, library.to_string_lossy().replace('\\', "/"))).unwrap();
+    let steam = SteamEnvironment::from_roots(vec![steam_root]);
+    let games = discover_games(&paths, &SaveManifest::default(), &steam, &BTreeMap::new()).unwrap();
+    let game = games.iter().find(|g| g.game_id == "steam_1234567").unwrap();
+    assert_eq!(game.proton_prefix.as_deref().map(Path::new), Some(prefix.as_path()));
+    assert!(game.save_path.is_none());
+    assert!(!game.candidate_paths.contains(&prefix.to_string_lossy().into_owned()));
+    fs::remove_dir_all(root).unwrap();
 }

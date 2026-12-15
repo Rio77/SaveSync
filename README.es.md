@@ -21,6 +21,12 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 - **Respaldo de configuración en OneDrive:** Los perfiles incluyen rutas como referencia. Solo se restauran favoritos, juegos ocultos y nombres personalizados. Las rutas y los juegos añadidos se conservan en este dispositivo.
 - **Gestor de nube y Acceso Rápido:** Muestra la cuota de OneDrive frente al uso de SaveSync, permite borrar partidas de la nube y fijar el plugin directamente en el menú `···` de Steam Deck.
 
+## Cómo elegir la carpeta de partida
+
+En Windows, SaveSync busca en Documentos y en las carpetas `Documentos/My Games` y `Documents/My Games` de OneDrive. Las rutas manuales tienen prioridad. Para Dragon Quest VII Reimagined elegí `release/Saved/SaveGames` para incluir también la subcarpeta `Book`.
+
+En Steam Deck, si falta la ruta de partida, el selector se abre en `steamapps/compatdata/<id>/pfx` cuando encuentra el prefijo. Navegá hasta la carpeta de partidas antes de confirmar. Si el juego todavía no creó su prefijo, ejecutalo una vez y volvé a escanear.
+
 ## Instalación
 
 ### Steam Deck (Decky Loader)
@@ -51,8 +57,8 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 En cada cambio de main, GitHub Actions ejecuta las pruebas, audita dependencias y compila ambos ZIP. Descargá **SaveSync-verified** desde la ejecución oficial y extraé ese paquete externo. Antes de instalar, verificá los ZIP internos con GitHub CLI.
 
 ```powershell
-gh attestation verify SaveSync-Decky-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
-gh attestation verify SaveSync-Windows-x64-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Decky-v1.3.3.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.3.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
 ```
 
 Ajustá el nombre a la versión descargada y comprobá el commit de origen. SHA256SUMS permite detectar descargas dañadas. Las compilaciones locales carecen de certificación de GitHub salvo que coincidan byte por byte con un paquete certificado. Este flujo no publica una Release.

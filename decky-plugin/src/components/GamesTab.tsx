@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { FileSelectionType, openFilePicker } from "@decky/api";
+import { FileSelectionType, openFilePicker, toaster } from "@decky/api";
 import {
   ConfirmModal,
   Focusable,
@@ -158,12 +158,18 @@ export const GamesTab: React.FC<Props> = ({
     try {
       const res = await openFilePicker(
         FileSelectionType.FOLDER,
-        game.save_path || "/home/deck",
+        game.save_path || game.proton_prefix || "/home/deck",
         false,
         true
       );
       const chosen = res?.realpath || res?.path;
       if (chosen) {
+        if (game.proton_prefix && [res.path, res.realpath].some(
+          (path) => path?.replace(/\/+$/, "") === game.proton_prefix
+        )) {
+          toaster.toast({ title: game.name, body: T.chooseSaveSubfolder });
+          return;
+        }
         await onSetManualPath(game.game_id, chosen);
       }
     } catch {

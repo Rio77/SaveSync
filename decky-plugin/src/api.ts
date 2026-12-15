@@ -47,6 +47,7 @@ export interface GameRecord {
   name: string;
   steam_app_id?: number | null;
   shortcut_app_id?: number | null;
+  proton_prefix?: string | null;
   alt_name?: string | null;
   cover_path?: string | null;
   source: SaveSourceKind;

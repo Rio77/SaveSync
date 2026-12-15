@@ -61,6 +61,9 @@ function buildStrings(isEs: boolean) {
     statusUpload: isEs ? "Subir" : "Upload",
     statusDownload: isEs ? "Bajar" : "Download",
     statusNoSave: isEs ? "Sin ruta" : "No folder",
+    chooseSaveSubfolder: isEs
+      ? "Entrá en pfx y elegí la carpeta de partidas del juego."
+      : "Open pfx and select the game's save folder inside it.",
     chooseFolderShort: isEs ? "Elegir ruta" : "Set folder",
     noGames: isEs
       ? "No se encontraron juegos todavía. Añade uno manualmente o vincula OneDrive."
