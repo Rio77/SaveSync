@@ -23,8 +23,9 @@ def helper(platform):
     if cache.exists():
         data = cache.read_bytes()
     else:
-        url = f"https://downloads.rclone.org/{RCLONE}/{cache.name}"
-        with urllib.request.urlopen(url, timeout=120) as resp:
+        url = f"https://github.com/rclone/rclone/releases/download/{RCLONE}/{cache.name}"
+        request = urllib.request.Request(url, headers={"User-Agent": "SaveSync-Packager/" + VERSION})
+        with urllib.request.urlopen(request, timeout=120) as resp:
             data = resp.read(128 * 1024 * 1024)
     if hashlib.sha256(data).hexdigest() != HASHES[platform]:
         raise SystemExit(f"Invalid SHA-256 for {cache.name}")
