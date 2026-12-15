@@ -6,10 +6,6 @@ import base64
 import json
 import os
 from pathlib import Path
-try:
-    import pwd
-except ImportError:  # pragma: no cover
-    pwd = None  # type: ignore[assignment]
 import subprocess
 import sys
 import threading
@@ -33,40 +29,12 @@ except ImportError:  # pragma: no cover
     decky = _FallbackDecky()
 
 
-def _deck_user_info() -> tuple[str, int, int]:
-    if pwd is not None and hasattr(pwd, "getpwnam"):
-        try:
-            pw = pwd.getpwnam("deck")
-            return pw.pw_dir, pw.pw_uid, pw.pw_gid
-        except KeyError:
-            pass
-    home = os.path.expanduser("~")
-    if not home or home == "~":
-        home = "/home/deck"
-    return home, 1000, 1000
-
-
-def _chown_tree(root: Path, uid: int, gid: int) -> None:
-    if getattr(os, "geteuid", lambda: 1000)() != 0 or not root.exists():
-        return
-    try:
-        os.chown(root, uid, gid)
-    except OSError:
-        pass
-    for dirpath, dirnames, filenames in os.walk(root):
-        for name in dirnames + filenames:
-            p = Path(dirpath) / name
-            try:
-                if not p.is_symlink():
-                    os.chown(p, uid, gid)
-            except OSError:
-                pass
-
-
 class Plugin:
     """Decky Loader plugin delegating all save & OneDrive operations to Rust."""
 
     def __init__(self) -> None:
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            raise RuntimeError("SaveSync requires an unprivileged Decky session")
         self._sync_lock = threading.Lock()
         self._cfg_lock = threading.Lock()
         self._auth_proc: subprocess.Popen[str] | None = None
@@ -76,41 +44,31 @@ class Plugin:
     def _core_bin(self) -> Path:
         return Path(decky.DECKY_PLUGIN_DIR) / "bin" / "savesync-core"
 
-    def _rclone_bin(self) -> Path:
-        return Path(decky.DECKY_PLUGIN_DIR) / "bin" / "rclone"
-
     def _manifest_path(self) -> Path:
         return Path(decky.DECKY_PLUGIN_DIR) / "data" / "save_manifest.json.gz"
 
-    def _env_and_paths(self) -> tuple[dict[str, str], Path, int, int]:
-        deck_home, uid, gid = _deck_user_info()
+    def _core_env(self) -> dict[str, str]:
+        deck_home = str(Path.home())
         data_dir = Path(deck_home) / ".config" / "SaveSync"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        _chown_tree(data_dir, uid, gid)
-
         env = dict(os.environ)
         env["HOME"] = deck_home
         env["XDG_CONFIG_HOME"] = str(Path(deck_home) / ".config")
         env["SAVESYNC_DATA_DIR"] = str(data_dir)
-        rclone = self._rclone_bin()
-        if rclone.is_file():
-            env["SAVESYNC_RCLONE_BIN"] = str(rclone)
         manifest = self._manifest_path()
         if manifest.is_file():
             env["SAVESYNC_MANIFEST_PATH"] = str(manifest)
-        return env, data_dir, uid, gid
+        return env
 
     def _run_core(
         self,
         *args: str,
-        chown_path: str | None = None,
         timeout: int = 120,
         lock_kind: str | None = None,
     ) -> Any:
         core = self._core_bin()
         if not core.is_file():
             raise RuntimeError(f"Rust binary not found: {core}")
-        env, data_dir, uid, gid = self._env_and_paths()
+        env = self._core_env()
         lock = (
             self._sync_lock
             if lock_kind == "sync"
@@ -128,9 +86,6 @@ class Plugin:
                     timeout=timeout,
                     check=False,
                 )
-                _chown_tree(data_dir, uid, gid)
-                if chown_path:
-                    _chown_tree(Path(chown_path), uid, gid)
         else:
             proc = subprocess.run(
                 [str(core), *args],
@@ -140,8 +95,6 @@ class Plugin:
                 timeout=timeout,
                 check=False,
             )
-            if chown_path:
-                _chown_tree(Path(chown_path), uid, gid)
         if proc.returncode != 0:
             err_msg = (proc.stderr or "").strip()
             try:
@@ -204,7 +157,7 @@ class Plugin:
         core = self._core_bin()
         if not core.is_file():
             raise RuntimeError(f"Rust binary not found: {core}")
-        env, data_dir, uid, gid = self._env_and_paths()
+        env = self._core_env()
         with self._auth_lock:
             if self._auth_proc is not None and self._auth_proc.poll() is None:
                 return {"started": True}
@@ -216,7 +169,6 @@ class Plugin:
                 stderr=subprocess.DEVNULL,
                 text=True,
             )
-            _chown_tree(data_dir, uid, gid)
         return {"started": True}
 
     async def cancel_auth(self) -> dict[str, Any]:
@@ -253,7 +205,6 @@ class Plugin:
         return await asyncio.to_thread(
             self._run_core,
             *args,
-            chown_path=save_path,
             timeout=180,
             lock_kind="sync",
         )
@@ -278,7 +229,6 @@ class Plugin:
         return await asyncio.to_thread(
             self._run_core,
             *args,
-            chown_path=save_path,
             timeout=120,
             lock_kind="sync",
         )
@@ -345,7 +295,7 @@ class Plugin:
             return None
         if not p.is_file():
             return None
-        deck_home, _, _ = _deck_user_info()
+        deck_home = Path.home()
         allowed_roots = [
             Path(deck_home) / ".config" / "SaveSync" / "covers",
             Path(deck_home) / ".local" / "share" / "Steam",
@@ -357,17 +307,20 @@ class Plugin:
             size = p.stat().st_size
             if size <= 0 or size > 2 * 1024 * 1024:
                 return None
-            raw = p.read_bytes()
+            with p.open("rb") as stream:
+                raw = stream.read(2 * 1024 * 1024 + 1)
+            if len(raw) != size:
+                return None
         except OSError:
             return None
-        suffix = p.suffix.lower()
-        mime = (
-            "image/png"
-            if suffix == ".png"
-            else "image/webp"
-            if suffix == ".webp"
-            else "image/jpeg"
-        )
+        if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif raw.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+            mime = "image/webp"
+        else:
+            return None
         return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
     def _encode_cover_map(self, mapping: dict[str, str]) -> dict[str, str]:
@@ -480,7 +433,6 @@ class Plugin:
             "set-backups-dir",
             "--path",
             str(folder_path),
-            chown_path=str(folder_path),
             timeout=20,
             lock_kind="cfg",
         )
@@ -496,8 +448,6 @@ class Plugin:
     async def refresh_cover(self, game_id: str) -> dict[str, Any]:
         def _work() -> dict[str, Any]:
             res = self._run_core("refresh-cover", "--game", str(game_id), timeout=30)
-            deck_home, uid, gid = _deck_user_info()
-            _chown_tree(Path(deck_home) / ".config" / "SaveSync" / "covers", uid, gid)
             cp = str(res.get("cover_path") or "") if isinstance(res, dict) else ""
             encoded = self._cover_to_data_url(cp) if cp else None
             return {"ok": True, "cover_data_url": encoded}

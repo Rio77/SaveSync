@@ -187,8 +187,8 @@ function buildStrings(isEs: boolean) {
     cloudConfigNone: isEs ? "Sin respaldos guardados aún." : "No backups stored yet.",
     cloudConfigConfirmTitle: isEs ? "¿Restaurar configuración?" : "Restore configuration?",
     cloudConfigConfirmDesc: isEs
-      ? "Reemplazará tus preferencias locales actuales por el respaldo elegido."
-      : "Replaces your current local preferences with the selected backup.",
+      ? "Solo se restauran favoritos, juegos ocultos y nombres personalizados. Las rutas y los juegos añadidos se conservan en este dispositivo."
+      : "Only favorites, hidden games and custom names are restored. Paths and custom games stay local.",
     cloudConfigConfirmCrossOsDesc: isEs
       ? "Este respaldo es de Windows: por seguridad solo restaurará favoritos, juegos ocultos y nombres (sin tocar tus rutas de SteamOS)."
       : "This backup is from Windows: for safety only favorites, hidden games and custom names will be restored (keeping your SteamOS paths).",

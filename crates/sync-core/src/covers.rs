@@ -5,6 +5,7 @@ use reqwest::blocking::Client;
 use serde::Deserialize;
 use std::{
     fs, io,
+    io::Read,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -84,10 +85,16 @@ pub fn resolve_local_cover(
 }
 
 fn is_valid_image_file(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
+    let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
-    meta.is_file() && meta.len() > 0 && meta.len() <= MAX_COVER_BYTES as u64
+    if !meta.is_file() || crate::config::is_link(&meta) || meta.len() > MAX_COVER_BYTES as u64 {
+        return false;
+    }
+    let mut header = [0; 12];
+    let len = meta.len().min(12) as usize;
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut header[..len])).is_ok()
+        && detect_image_ext(&header[..len]).is_some()
 }
 
 pub fn clean_cover_query(raw: &str) -> String {
@@ -123,6 +130,7 @@ pub fn clean_cover_query(raw: &str) -> String {
 
 pub fn build_http_client() -> io::Result<Client> {
     Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(5))
         .user_agent("SaveSync/1.0")
@@ -253,17 +261,31 @@ fn fetch_online_cover(
     None
 }
 
+fn read_cover_response(resp: reqwest::blocking::Response) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    resp.take(MAX_COVER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= MAX_COVER_BYTES).then_some(bytes)
+}
+
 fn download_and_cache(
     client: &Client,
     paths: &AppPaths,
     game_id: &str,
     url: &str,
 ) -> Option<PathBuf> {
+    let url = reqwest::Url::parse(url).ok()?;
+    let host = url.domain()?;
+    if url.scheme() != "https" || url.port().is_some()
+        || !(host == "lutris.net" || host.ends_with(".lutris.net")
+            || host == "steamstatic.com" || host.ends_with(".steamstatic.com"))
+    {
+        return None;
+    }
     let resp = client.get(url).send().ok()?;
     if !resp.status().is_success() {
         return None;
     }
-    let bytes = resp.bytes().ok()?;
+    let bytes = read_cover_response(resp)?;
     if bytes.is_empty() || bytes.len() > MAX_COVER_BYTES {
         return None;
     }
@@ -312,7 +334,7 @@ fn try_lutris_igdb(
     if !resp.status().is_success() {
         return None;
     }
-    let raw = resp.bytes().ok()?;
+    let raw = read_cover_response(resp)?;
     let body: LutrisResp = serde_json::from_slice(&raw).ok()?;
     let target_norm = normalize_title_key(query);
     let mut ranked: Vec<(u8, String)> = Vec::new();
@@ -368,7 +390,7 @@ fn try_steam_store_search(
     if !resp.status().is_success() {
         return None;
     }
-    let raw = resp.bytes().ok()?;
+    let raw = read_cover_response(resp)?;
     let body: SteamSearchResp = serde_json::from_slice(&raw).ok()?;
     let target_norm = normalize_title_key(query);
     let mut ranked: Vec<(u8, SteamSearchItem)> = body

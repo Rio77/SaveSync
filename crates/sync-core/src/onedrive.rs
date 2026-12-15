@@ -33,32 +33,9 @@ pub fn find_rclone_bin() -> Option<PathBuf> {
     } else {
         "rclone"
     };
-    if let Some(p) = env::var_os("SAVESYNC_RCLONE_BIN").map(PathBuf::from) {
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    if let Ok(cur) = env::current_exe() {
-        if let Some(dir) = cur.parent() {
-            let beside = dir.join(exe_name);
-            if beside.is_file() {
-                return Some(beside);
-            }
-            let bin_sub = dir.join("bin").join(exe_name);
-            if bin_sub.is_file() {
-                return Some(bin_sub);
-            }
-        }
-    }
-    if let Some(path_var) = env::var_os("PATH") {
-        for dir in env::split_paths(&path_var) {
-            let cand = dir.join(exe_name);
-            if cand.is_file() {
-                return Some(cand);
-            }
-        }
-    }
-    None
+    let path = env::current_exe().ok()?.parent()?.join(exe_name);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    (meta.is_file() && !crate::config::is_link(&meta)).then_some(path)
 }
 
 #[derive(Clone, Debug)]
@@ -336,6 +313,8 @@ impl OneDriveClient {
                 "sync",
                 REMOTE_ROOT,
                 &cache_dir.to_string_lossy(),
+                "--max-transfer", "32M",
+                "--cutoff-mode", "hard",
                 "--include",
                 "/*/manifest.json",
                 "--max-depth",
@@ -438,7 +417,7 @@ impl OneDriveClient {
         let remote_archive = format!("{REMOTE_ROOT}/{game_id}/snapshot.tar.gz");
         let status = self
             .command("10s", "120s", "2")?
-            .args(["copyto", &remote_archive])
+            .args(["copyto", "--max-size", "576M", &remote_archive])
             .arg(dest_archive)
             .stdout(Stdio::null())
             .status()?;
@@ -577,6 +556,8 @@ impl OneDriveClient {
                 "sync",
                 REMOTE_CONFIG_ROOT,
                 &cache.to_string_lossy(),
+                "--max-transfer", "32M",
+                "--cutoff-mode", "hard",
                 "--include",
                 "*.json",
                 "--max-depth",

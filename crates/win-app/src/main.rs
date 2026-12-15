@@ -1504,8 +1504,8 @@ impl eframe::App for SaveSyncApp {
                 )
             } else {
                 self.tr(
-                    "Reemplazará tus rutas manuales, carpetas de juegos, juegos añadidos, favoritos, ocultos y nombres personalizados.",
-                    "Replaces manual paths, game folders, custom games, favorites, hidden games and custom names.",
+                    "Solo se restauran favoritos, juegos ocultos y nombres personalizados. Las rutas y los juegos añadidos se conservan en este dispositivo.",
+                    "Only favorites, hidden games and custom names are restored. Paths and custom games stay local.",
                 )
             };
             let desc = format!("{}\n\n{msg}", conf.label);

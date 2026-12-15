@@ -18,7 +18,7 @@ No central server, no account database, no background polling — your saves go 
 - **Automatic Discovery (Steam & Non-Steam):** Resolves Steam, Proton prefixes, and custom game folders using an embedded save-path manifest plus heuristics, alongside manual folder selection and custom game entries.
 - **Game Covers & Custom Names:** Automatically loads local Steam artwork and fetches missing covers, with per-game **Rename** support.
 - **Running Game Guard (Deck & Windows):** Detects currently running games and warns/skips overwrites while a game is open.
-- **OneDrive Config Backup:** Saves and restores your manual paths, game folders, favorites, hidden games, and custom names in OneDrive (never uploads OAuth tokens, and protects OS paths when switching between Windows and SteamOS).
+- **OneDrive Config Backup:** Profiles include paths for reference. Only favorites, hidden games and custom names are restored. Paths and custom games stay local.
 - **OneDrive Storage Manager & Quick Access:** Displays overall OneDrive quota vs. SaveSync usage, deletes individual cloud saves, and pins SaveSync directly in Steam's Quick Access bar (`···`).
 
 ## Installation
@@ -41,7 +41,20 @@ No central server, no account database, no background polling — your saves go 
 
 ## Building from Source
 
-- **Core + Steam Deck CLI (`linux`):** `cargo build --release -p savesync-deck-cli`
-- **Windows GUI (`x86_64`):** `cargo build --release -p savesync-win` (or run `scripts/build_windows.ps1`)
-- **Decky UI:** `cd decky-plugin && npm install && npm run build`
+- **Core + Steam Deck CLI (`linux`):** `cargo build --locked --release -p savesync-deck-cli`
+- **Windows GUI (`x86_64`):** `cargo build --locked --release -p savesync-win` (or run `scripts/build_windows.ps1`)
+- **Decky UI:** `cd decky-plugin && npm ci --ignore-scripts && npm run build`
 - **Full Release Packages:** `bash scripts/package_all.sh`
+
+## Verifying downloads
+
+On each push to main, GitHub Actions tests both targets, audits dependencies and builds both ZIPs. Only the official main workflow can produce the **SaveSync-verified** artifact here. Download and extract that outer artifact, then verify each inner ZIP with GitHub CLI before installing it.
+
+```powershell
+gh attestation verify SaveSync-Decky-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+```
+
+Use the filename for your version. Check the source commit in the result. SHA256SUMS detects corrupted downloads. Local builds have no GitHub attestation unless their bytes match an attested artifact. This workflow never publishes a Release.
+
+Weekly checks run cargo-audit, npm audit and compare the pinned rclone version with upstream. Review warnings and Dependabot pull requests before merging. When upgrading rclone, update both official ZIP hashes in `scripts/package.py`.

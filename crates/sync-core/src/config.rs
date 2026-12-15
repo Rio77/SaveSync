@@ -85,9 +85,56 @@ impl AppPaths {
         write_atomic(&self.config_path, &bytes)
     }
 
+    pub(crate) fn validate_save_path(&self, path: &Path) -> io::Result<()> {
+        let denied = || io::Error::new(io::ErrorKind::InvalidInput, "Choose a dedicated game save folder");
+        if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) {
+            return Err(denied());
+        }
+        // Resolve existing ancestors even when downloading the first save.
+        let mut base = path;
+        while !base.try_exists()? {
+            base = base.parent().ok_or_else(denied)?;
+        }
+        let resolved = fs::canonicalize(base)?.join(path.strip_prefix(base).map_err(|_| denied())?);
+        if resolved.parent().is_none() || is_link(&fs::symlink_metadata(base)?) {
+            return Err(denied());
+        }
+        let normalize = |p: &Path| {
+            if cfg!(windows) {
+                PathBuf::from(clean_root_string(p).to_lowercase())
+            } else {
+                p.to_owned()
+            }
+        };
+        let target = normalize(&resolved);
+        if target.parent().is_none() {
+            return Err(denied());
+        }
+        for dir in [&self.data_dir, &self.backups_dir] {
+            let protected = normalize(&fs::canonicalize(dir)?);
+            if target.starts_with(&protected) || protected.starts_with(&target) {
+                return Err(denied());
+            }
+        }
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        if let Some(home) = env::var_os(home_var).and_then(|h| fs::canonicalize(h).ok()) {
+            let home = normalize(&home);
+            if home.starts_with(&target) || target == home.join(".config") {
+                return Err(denied());
+            }
+        }
+        for part in target.iter() {
+            if matches!(part.to_str(), Some(".ssh" | ".gnupg" | "autostart" | "startup" | "system32")) {
+                return Err(denied());
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_manual_path(&self, game_id: &str, save_path: &Path) -> io::Result<UserConfig> {
         validate_game_id(game_id)?;
         let mut cfg = self.load_config()?;
+        self.validate_save_path(save_path)?;
         let normalized = save_path.to_string_lossy().to_string();
         if let Some(custom) = cfg.custom_games.iter_mut().find(|c| c.game_id == game_id) {
             custom.save_path = normalized;
@@ -108,6 +155,9 @@ impl AppPaths {
 
     pub fn add_or_update_custom_game(&self, entry: CustomGameEntry) -> io::Result<UserConfig> {
         validate_game_id(&entry.game_id)?;
+        if !entry.save_path.is_empty() {
+            self.validate_save_path(Path::new(&entry.save_path))?;
+        }
         let mut cfg = self.load_config()?;
         if let Some(existing) = cfg
             .custom_games
@@ -314,65 +364,17 @@ pub fn apply_shared_config(
 pub fn apply_device_profile(
     local: &mut UserConfig,
     profile: &DeviceConfigBackup,
-    current_os: &str,
+    _current_os: &str,
 ) -> ConfigRestoreOutcome {
-    local.favorites = profile.favorites.clone();
-    local.hidden_games = profile.hidden_games.clone();
-    local.custom_names = profile.custom_names.clone();
-
-    if profile.os.eq_ignore_ascii_case(current_os) {
-        local.manual_paths = profile.manual_paths.clone();
-        local.custom_games = profile.custom_games.clone();
-        local.game_roots = profile.game_roots.clone();
-        local.backups_dir = profile
-            .backups_dir
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .and_then(|p| {
-                let path = Path::new(p);
-                if path.is_dir() || ensure_private_dir(path).is_ok() {
-                    Some(p.to_owned())
-                } else {
-                    None
-                }
-            });
-        ConfigRestoreOutcome {
-            ok: true,
-            mode: "full".to_owned(),
-            profile_name: profile.device_name.clone(),
-            manual_paths_count: local.manual_paths.len(),
-            game_roots_count: local.game_roots.len(),
-            custom_games_count: local.custom_games.len(),
-            favorites_count: local.favorites.len(),
-            hidden_count: local.hidden_games.len(),
-            custom_names_count: local.custom_names.len(),
-            message: format!(
-                "Restored full {} profile '{}' ({} manual paths, {} folders, {} favorites)",
-                profile.os,
-                profile.device_name,
-                local.manual_paths.len(),
-                local.game_roots.len(),
-                local.favorites.len(),
-            ),
-        }
-    } else {
-        ConfigRestoreOutcome {
-            ok: true,
-            mode: "shared_only".to_owned(),
-            profile_name: profile.device_name.clone(),
-            manual_paths_count: 0,
-            game_roots_count: 0,
-            custom_games_count: 0,
-            favorites_count: local.favorites.len(),
-            hidden_count: local.hidden_games.len(),
-            custom_names_count: local.custom_names.len(),
-            message: format!(
-                "Applied portable preferences from {} '{}' (OS paths kept local)",
-                profile.os, profile.device_name,
-            ),
-        }
-    }
+    // An OS match does not authorize a remote profile to choose local paths.
+    apply_shared_config(local, &SharedConfigBackup {
+        format: profile.format,
+        updated_at_ms: profile.updated_at_ms,
+        updated_by: profile.device_name.clone(),
+        favorites: profile.favorites.clone(),
+        hidden_games: profile.hidden_games.clone(),
+        custom_names: profile.custom_names.clone(),
+    })
 }
 
 pub fn detect_hostname() -> String {
@@ -418,10 +420,13 @@ fn default_data_dir() -> io::Result<PathBuf> {
 
 pub fn ensure_private_dir(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
+    if is_link(&fs::symlink_metadata(path)?) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Linked private directory"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
 }

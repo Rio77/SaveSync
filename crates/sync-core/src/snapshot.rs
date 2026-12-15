@@ -201,7 +201,7 @@ pub fn pack_save_dir(dir: &Path, archive_dest: &Path) -> io::Result<LocalSaveSum
     let _ = fs::remove_file(&tmp);
 
     let write_res = (|| -> io::Result<()> {
-        let out = File::create(&tmp)?;
+        let out = File::create_new(&tmp)?;
         let enc = GzEncoder::new(out, Compression::default());
         let mut builder = Builder::new(enc);
         for f in &files {
@@ -229,12 +229,15 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
             "Staging unpack directory already exists",
         ));
     }
-    fs::create_dir_all(dest_dir)?;
+    if let Some(parent) = dest_dir.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::create_dir(dest_dir)?;
 
     let res = (|| -> io::Result<()> {
         let file = File::open(archive_path)?;
         let dec = GzDecoder::new(file);
-        let mut archive = Archive::new(dec);
+        let mut archive = Archive::new(dec.take(MAX_SAVE_BYTES as u64 + 64 * 1024 * 1024));
         let mut total_bytes: u64 = 0;
         let mut file_count: usize = 0;
 
@@ -262,7 +265,7 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
                 match comp {
                     Component::Normal(s) => {
                         let ss = s.to_string_lossy();
-                        if ss == "." || ss == ".." || ss.contains(':') {
+                        if is_skipped_name(&ss) || ss.contains([':', '\\']) || ss.ends_with([' ', '.']) {
                             return Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
                                 "Unsafe path component in archive",
@@ -289,7 +292,7 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
                     "Archive file count exceeds limit",
                 ));
             }
-            let size = entry.header().size()?;
+            let size = entry.size();
             total_bytes = total_bytes.checked_add(size).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "Archive size overflow")
             })?;
@@ -307,8 +310,10 @@ pub fn unpack_save_archive_safe(archive_path: &Path, dest_dir: &Path) -> io::Res
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            let mut out = File::create(&target)?;
-            io::copy(&mut entry, &mut out)?;
+            let mut out = File::create_new(&target)?;
+            if io::copy(&mut entry, &mut out)? != size {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Incomplete save file"));
+            }
             out.sync_all()?;
         }
 

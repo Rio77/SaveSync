@@ -161,6 +161,11 @@ fn sync_skips_identical_and_picks_newest_with_single_backup() {
         is_hidden: false,
         has_custom_name: false,
     };
+    let mut inconsistent = deck_rec.clone();
+    inconsistent.remote.as_mut().unwrap().content_sha256 = "0".repeat(64);
+    assert!(sync_single_game(&deck_paths, &cloud, &inconsistent, SyncMode::ForceDownload).is_err());
+    assert_eq!(fs::read(deck_save.join("slot1.dat")).unwrap(), b"DECK_OLD_SAVE");
+    assert!(get_backup_info(&deck_paths, "steam_367520").unwrap().is_none());
     let dl1 = sync_single_game(&deck_paths, &cloud, &deck_rec, SyncMode::Auto).unwrap();
     assert_eq!(dl1.direction, SyncDirection::Download);
     assert!(dl1.backup_created);
@@ -228,7 +233,7 @@ fn discovery_parses_steam_and_manual_override_and_sync_all() {
         1145360,
         ManifestEntry {
             name: "Hades".into(),
-            win: vec!["<winDocuments>/Saved Games/Hades".into()],
+            win: if cfg!(windows) { vec![compat_pfx.to_string_lossy().into_owned()] } else { vec!["<winDocuments>/Saved Games/Hades".into()] },
             linux: vec![],
         },
     );
@@ -392,7 +397,7 @@ fn discovers_non_steam_game_roots_with_shortcuts_and_in_folder_saves() {
     let mut by_steam = std::collections::HashMap::new();
     let vom_entry = ManifestEntry {
         name: "Visions of Mana".into(),
-        win: vec!["<winDocuments>/My Games/Visions of Mana/Saved/SaveGames".into()],
+        win: if cfg!(windows) { vec![visions_save.to_string_lossy().into_owned()] } else { vec!["<winDocuments>/My Games/Visions of Mana/Saved/SaveGames".into()] },
         linux: vec![],
     };
     by_steam.insert(2499860, vom_entry.clone());
@@ -575,12 +580,12 @@ fn custom_backups_dir_and_rename_game_work() {
     let paths = AppPaths::from_root(data_dir.clone()).unwrap();
     paths.set_backups_dir(&custom_backups).unwrap();
     assert_eq!(
-        paths.custom_backups_dir().unwrap().as_deref(),
-        Some(custom_backups.to_string_lossy().as_ref())
+        fs::canonicalize(paths.custom_backups_dir().unwrap().unwrap()).unwrap(),
+        fs::canonicalize(&custom_backups).unwrap()
     );
 
     let reloaded = AppPaths::from_root(data_dir).unwrap();
-    assert_eq!(reloaded.backups_dir, fs::canonicalize(&custom_backups).unwrap());
+    assert_eq!(fs::canonicalize(&reloaded.backups_dir).unwrap(), fs::canonicalize(&custom_backups).unwrap());
 
     reloaded.clear_backups_dir().unwrap();
     assert_eq!(reloaded.custom_backups_dir().unwrap(), None);
@@ -738,7 +743,7 @@ fn cloud_config_restore_respects_os_boundaries_and_shared_mode() {
     assert_eq!(win_cfg.manual_paths.get("steam_10").map(String::as_str), Some(r"C:\Users\Me\Saves"));
     assert_eq!(win_cfg.favorites, vec!["steam_99".to_owned()]);
 
-    // 3. Restoring a matching OS profile replaces paths + prefs fully.
+    // 3. Restoring a matching OS profile also preserves local paths.
     let pc_profile = DeviceConfigBackup {
         format: 1,
         profile_id: "win_newpc".into(),
@@ -753,8 +758,53 @@ fn cloud_config_restore_respects_os_boundaries_and_shared_mode() {
         hidden_games: vec![],
         custom_names: BTreeMap::new(),
     };
-    let out_full = apply_device_profile(&mut win_cfg, &pc_profile, "windows");
-    assert_eq!(out_full.mode, "full");
-    assert_eq!(win_cfg.game_roots, vec![r"D:\Games".to_owned()]);
-    assert_eq!(win_cfg.manual_paths.get("steam_55").map(String::as_str), Some(r"D:\Saves\G55"));
+    let mut pc_profile = pc_profile;
+    let forbidden = temp_dir("remote").join("never-created");
+    pc_profile.backups_dir = Some(forbidden.to_string_lossy().into_owned());
+    pc_profile.custom_games.push(CustomGameEntry {
+        game_id: "custom_remote".into(), name: "Remote".into(), steam_app_id: None, save_path: r"D:\Games".into(),
+    });
+    let outcome = apply_device_profile(&mut win_cfg, &pc_profile, "windows");
+    assert_eq!(outcome.mode, "shared_only");
+    assert_eq!(win_cfg.game_roots, vec![r"C:\Juegos".to_owned()]);
+    assert_eq!(win_cfg.manual_paths.len(), 1);
+    assert!(win_cfg.manual_paths.contains_key("steam_10"));
+    assert_eq!(win_cfg.custom_games.len(), 1);
+    assert_eq!(win_cfg.custom_games[0].game_id, "custom_pc");
+    assert!(win_cfg.backups_dir.is_none());
+    assert!(!forbidden.exists());
+    assert_eq!(win_cfg.favorites, vec!["steam_55"]);
+}
+
+#[test]
+fn manual_saves_require_dedicated_paths() {
+    let root = temp_dir("paths");
+    let paths = AppPaths::from_root(root.join("app")).unwrap();
+    for path in [root.clone(), root.join("app/rclone"), root.join(".config/autostart"),
+                 root.join("other/../save"), PathBuf::from("relative")] {
+        assert!(paths.set_manual_path("steam_1", &path).is_err());
+    }
+    paths.set_manual_path("steam_1", &root.join("game/save")).unwrap();
+}
+
+#[test]
+fn duplicate_archive_files_do_not_overwrite_each_other() {
+    let root = temp_dir("duplicate");
+    let archive = root.join("save.tar.gz");
+    let output = root.join("unpacked");
+    let stream = flate2::write::GzEncoder::new(
+        fs::File::create(&archive).unwrap(),
+        flate2::Compression::default(),
+    );
+    let mut tar = tar::Builder::new(stream);
+    for data in [b"one", b"two"] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o600);
+        tar.append_data(&mut header, "slot.dat", &data[..]).unwrap();
+    }
+    tar.into_inner().unwrap().finish().unwrap();
+    let err = unpack_save_archive_safe(&archive, &output).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert!(!output.exists());
 }

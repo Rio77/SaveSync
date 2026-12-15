@@ -1,4 +1,4 @@
-use crate::backup::{apply_archive_atomically, get_backup_info, restore_backup};
+use crate::backup::{apply_checked_archive, get_backup_info, restore_backup};
 use crate::config::{now_utc_ms, AppPaths};
 use crate::model::{
     validate_game_id, GameRecord, LocalSaveSummary, RemoteSaveManifest, SyncAllReport,
@@ -101,6 +101,7 @@ pub fn sync_single_game<B: CloudBackend>(
         )
     })?;
     let save_dir = PathBuf::from(save_path_str);
+    paths.validate_save_path(&save_dir)?;
     let local = scan_save_dir(&save_dir)?;
     let direction = decide_sync(local.as_ref(), record.remote.as_ref(), mode);
 
@@ -168,7 +169,9 @@ pub fn sync_single_game<B: CloudBackend>(
                 let _ = fs::remove_file(&staged_archive);
                 return Err(e);
             }
-            let backup_res = apply_archive_atomically(paths, &record.game_id, &save_dir, &staged_archive);
+            let backup_res = apply_checked_archive(
+                paths, &record.game_id, &save_dir, &staged_archive, record.remote.as_ref(),
+            );
             let _ = fs::remove_file(&staged_archive);
             let backup = backup_res?;
             let new_local = scan_save_dir(&save_dir)?;

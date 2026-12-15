@@ -93,6 +93,17 @@ pub fn apply_archive_atomically(
     save_dir: &Path,
     archive_path: &Path,
 ) -> io::Result<Option<BackupInfo>> {
+    apply_checked_archive(paths, game_id, save_dir, archive_path, None)
+}
+
+pub(crate) fn apply_checked_archive(
+    paths: &AppPaths,
+    game_id: &str,
+    save_dir: &Path,
+    archive_path: &Path,
+    expected: Option<&crate::model::RemoteSaveManifest>,
+) -> io::Result<Option<BackupInfo>> {
+    paths.validate_save_path(save_dir)?;
     validate_game_id(game_id)?;
     let parent = save_dir.parent().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "Save path has no parent directory")
@@ -108,16 +119,29 @@ pub fn apply_archive_atomically(
         }
     }
 
-    let dir_name = save_dir
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "save".to_owned());
-    let incoming_dir = parent.join(format!(".{dir_name}.savesync-incoming"));
-    let old_dir = parent.join(format!(".{dir_name}.savesync-old"));
-    let _ = fs::remove_dir_all(&incoming_dir);
-    let _ = fs::remove_dir_all(&old_dir);
-
+    // Never remove pre-existing sibling directories, including interrupted recovery data.
+    let mut nonce = [0u8; 16];
+    getrandom::fill(&mut nonce).map_err(|_| io::Error::other("System randomness unavailable"))?;
+    let id = u128::from_le_bytes(nonce);
+    let incoming_dir = parent.join(format!(".savesync-{id:x}.incoming"));
+    let old_dir = parent.join(format!(".savesync-{id:x}.old"));
     unpack_save_archive_safe(archive_path, &incoming_dir)?;
+
+    if let Some(expected) = expected {
+        let verified = scan_save_dir(&incoming_dir).map(|summary| {
+            summary.is_some_and(|actual| {
+                expected.game_id == game_id
+                    && actual.content_sha256 == expected.content_sha256
+                    && actual.file_count == expected.file_count
+                    && actual.total_bytes == expected.total_bytes
+            })
+        });
+        if !matches!(verified, Ok(true)) {
+            let _ = fs::remove_dir_all(&incoming_dir);
+            verified?;
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Save manifest mismatch"));
+        }
+    }
 
     let backup = match create_single_backup(paths, game_id, save_dir) {
         Ok(b) => b,
@@ -143,7 +167,7 @@ pub fn apply_archive_atomically(
         return Err(e);
     }
 
-    if old_dir.exists() {
+    if had_existing {
         let _ = fs::remove_dir_all(&old_dir);
     }
     sync_directory(parent)?;

@@ -18,7 +18,7 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 - **Detección automática (Steam y No-Steam):** Detecta juegos de Steam, prefijos Proton y carpetas de juegos externas mediante manifiesto de rutas y heurística, además de permitir elegir carpetas manualmente o añadir juegos propios.
 - **Portadas y renombrado:** Carga carátulas locales de Steam y descarga portadas faltantes, con opción **Cambiar nombre** por juego.
 - **Protección por juego abierto (Deck y Windows):** Detecta juegos actualmente en ejecución para evitar sobrescribir partidas mientras estás jugando.
-- **Respaldo de configuración en OneDrive:** Guarda y restaura tus rutas manuales, carpetas de juegos, favoritos, ocultos y nombres personalizados en la nube (sin subir credenciales OAuth y aislando rutas entre Windows y SteamOS).
+- **Respaldo de configuración en OneDrive:** Los perfiles incluyen rutas como referencia. Solo se restauran favoritos, juegos ocultos y nombres personalizados. Las rutas y los juegos añadidos se conservan en este dispositivo.
 - **Gestor de nube y Acceso Rápido:** Muestra la cuota de OneDrive frente al uso de SaveSync, permite borrar partidas de la nube y fijar el plugin directamente en el menú `···` de Steam Deck.
 
 ## Instalación
@@ -41,7 +41,20 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 
 ## Compilar desde el código fuente
 
-- **Core + CLI de Steam Deck (`linux`):** `cargo build --release -p savesync-deck-cli`
-- **App de escritorio Windows (`x86_64`):** `cargo build --release -p savesync-win` (o `scripts/build_windows.ps1`)
-- **Frontend Decky:** `cd decky-plugin && npm install && npm run build`
+- **Core + CLI de Steam Deck (`linux`):** `cargo build --locked --release -p savesync-deck-cli`
+- **App de escritorio Windows (`x86_64`):** `cargo build --locked --release -p savesync-win` (o `scripts/build_windows.ps1`)
+- **Frontend Decky:** `cd decky-plugin && npm ci --ignore-scripts && npm run build`
 - **Paquetes completos:** `bash scripts/package_all.sh`
+
+## Verificación de descargas
+
+En cada cambio de main, GitHub Actions ejecuta las pruebas, audita dependencias y compila ambos ZIP. Descargá **SaveSync-verified** desde la ejecución oficial y extraé ese paquete externo. Antes de instalar, verificá los ZIP internos con GitHub CLI.
+
+```powershell
+gh attestation verify SaveSync-Decky-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+```
+
+Ajustá el nombre a la versión descargada y comprobá el commit de origen. SHA256SUMS permite detectar descargas dañadas. Las compilaciones locales carecen de certificación de GitHub salvo que coincidan byte por byte con un paquete certificado. Este flujo no publica una Release.
+
+Cada semana se ejecutan cargo-audit y npm audit y se compara la versión de rclone con la oficial. Revisá los avisos y las propuestas de Dependabot antes de integrarlas. Al cambiar rclone, actualizá ambos hashes oficiales en `scripts/package.py`.
