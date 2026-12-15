@@ -1,0 +1,16 @@
+[package]
+name = "savesync-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "savesync"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+open = "5"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal"] }
+savesync-core = { path = "../sync-core" }

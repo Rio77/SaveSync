@@ -1,0 +1,12 @@
+target/
+dist-release/
+build/
+decky-plugin/node_modules/
+decky-plugin/dist/
+decky-plugin/bin/
+decky-plugin/data/
+decky-plugin/settings-local/
+*.pyc
+__pycache__/
+*.log
+.DS_Store

@@ -1,0 +1,11 @@
+{
+  "name": "SaveSync",
+  "author": "SaveSync Contributors",
+  "api_version": 1,
+  "flags": ["root", "_root"],
+  "publish": {
+    "tags": ["cloud-save", "onedrive", "saves", "backup", "steam-deck"],
+    "description": "On-demand cloud save synchronizer between Windows PC and Steam Deck via Microsoft OneDrive.",
+    "image": ""
+  }
+}
