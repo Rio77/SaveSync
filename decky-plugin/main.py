@@ -190,6 +190,17 @@ class Plugin:
     async def scan_games(self) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._run_core, "scan", timeout=60)
 
+    async def _run_save_job(self, args: list[str], timeout: int) -> dict[str, Any]:
+        # Decky masks uncaught backend exceptions as "Python exception".
+        try:
+            return await asyncio.to_thread(
+                self._run_core, *args, timeout=timeout, lock_kind="sync"
+            )
+        except subprocess.TimeoutExpired:
+            return {"error": "Save operation timed out"}
+        except (RuntimeError, OSError) as error:
+            return {"error": str(error)}
+
     async def sync_game(
         self,
         game_id: str,
@@ -202,12 +213,7 @@ class Plugin:
             args.extend(["--save-path", save_path.strip()])
         if game_name and game_name.strip():
             args.extend(["--name", game_name.strip()])
-        return await asyncio.to_thread(
-            self._run_core,
-            *args,
-            timeout=180,
-            lock_kind="sync",
-        )
+        return await self._run_save_job(args, 180)
 
     async def sync_all(self, favorites_only: bool = False) -> dict[str, Any]:
         args = ["sync-all"]
@@ -226,12 +232,7 @@ class Plugin:
             args.extend(["--save-path", save_path.strip()])
         if game_name and game_name.strip():
             args.extend(["--name", game_name.strip()])
-        return await asyncio.to_thread(
-            self._run_core,
-            *args,
-            timeout=120,
-            lock_kind="sync",
-        )
+        return await self._run_save_job(args, 120)
 
     async def delete_local_backup(self, game_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(

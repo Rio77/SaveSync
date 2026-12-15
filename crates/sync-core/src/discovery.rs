@@ -34,6 +34,40 @@ pub(crate) struct VarContext {
     xdg_config: PathBuf,
 }
 
+#[cfg(windows)]
+fn documents_folder() -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
+    use windows_sys::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath},
+    };
+    static DOCUMENTS: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DOCUMENTS.get_or_init(|| {
+        let mut raw = ptr::null_mut();
+        // The shell owns the redirection settings and returns a CoTaskMem-allocated
+        // NUL-terminated UTF-16 buffer. Copy it before releasing the allocation.
+        unsafe {
+            let hr = SHGetKnownFolderPath(&FOLDERID_Documents, 0, ptr::null_mut(), &mut raw);
+            let result = if hr >= 0 && !raw.is_null() {
+                let mut len = 0;
+                while *raw.add(len) != 0 {
+                    len += 1;
+                }
+                Some(PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(raw, len))))
+            } else {
+                None
+            };
+            CoTaskMemFree(raw.cast());
+            result.filter(|path| path.is_absolute())
+        }
+    }).clone()
+}
+
+#[cfg(not(windows))]
+fn documents_folder() -> Option<PathBuf> {
+    None
+}
+
 impl VarContext {
     fn for_windows(
         steam: &SteamEnvironment,
@@ -56,7 +90,7 @@ impl VarContext {
             user_ids: steam.user_ids.clone(),
             os_user,
             win_local_appdata_low: Some(user_profile.join("AppData").join("LocalLow")),
-            win_documents: Some(user_profile.join("Documents")),
+            win_documents: Some(documents_folder().unwrap_or_else(|| user_profile.join("Documents"))),
             win_saved_games: Some(user_profile.join("Saved Games")),
             win_public: Some(
                 env::var_os("PUBLIC")
@@ -217,19 +251,13 @@ fn expand_wildcards(path_str: &str) -> Vec<PathBuf> {
     if !path_str.contains('*') {
         return vec![PathBuf::from(path_str)];
     }
-    let parts: Vec<&str> = path_str.split('/').collect();
-    let mut current: Vec<PathBuf> = if path_str.starts_with('/') {
-        vec![PathBuf::from("/")]
-    } else {
-        vec![PathBuf::new()]
-    };
-    for part in parts {
-        if part.is_empty() {
-            continue;
-        }
+    // Path components preserve the root of C:/... and UNC shares during expansion.
+    let mut current = vec![PathBuf::new()];
+    for component in Path::new(path_str).components() {
+        let part = component.as_os_str();
         let mut next = Vec::new();
         for base in &current {
-            if part.contains('*') {
+            if part.to_string_lossy().contains('*') {
                 if let Ok(entries) = fs::read_dir(base) {
                     for e in entries.flatten() {
                         if e.path().is_dir() {
@@ -357,6 +385,11 @@ fn heuristic_candidates(
     install_dir: Option<&Path>,
     proton_prefix: Option<&Path>,
 ) -> Vec<PathBuf> {
+    // Visions of Mana stores progress only in its per-account SaveGames folder.
+    // Its AppData and My Games parents also contain unrelated engine files.
+    if app_id == Some(2490990) {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     if let Some(id) = app_id {
         out.extend(steam_userdata_remote(steam, id));
@@ -870,4 +903,22 @@ pub fn discover_games(
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_wildcard_preserves_absolute_documents_path() {
+        let mut nonce = [0; 8];
+        getrandom::fill(&mut nonce).unwrap();
+        let root = env::temp_dir().join(format!("ss-documents-{}", u64::from_le_bytes(nonce)));
+        let steam = root.join("OneDrive/Documentos/My Games/VisionsofMana/Steam");
+        let expected = steam.join("12345/Saved/SaveGames");
+        fs::create_dir_all(&expected).unwrap();
+        let pattern = format!("{}/*/Saved/SaveGames", steam.to_string_lossy().replace('\\', "/"));
+        assert_eq!(expand_wildcards(&pattern), vec![expected]);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

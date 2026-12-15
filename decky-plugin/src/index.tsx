@@ -304,6 +304,10 @@ const Content: React.FC = () => {
           const out = job.restore
             ? await restoreBackup(job.game.game_id, job.game.save_path || null, job.game.name)
             : await syncGame(job.game.game_id, job.mode, job.game.save_path || null, job.game.name);
+          if ("error" in out) {
+            toaster.toast({ title: job.game.name, body: out.error });
+            continue;
+          }
           setGames((prev) =>
             smartSortGames(
               prev.map((g) => {
@@ -732,7 +736,7 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.3.1",
+    version: "1.3.2",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {

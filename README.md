@@ -51,8 +51,8 @@ No central server, no account database, no background polling — your saves go 
 On each push to main, GitHub Actions tests both targets, audits dependencies and builds both ZIPs. Only the official main workflow can produce the **SaveSync-verified** artifact here. Download and extract that outer artifact, then verify each inner ZIP with GitHub CLI before installing it.
 
 ```powershell
-gh attestation verify SaveSync-Decky-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
-gh attestation verify SaveSync-Windows-x64-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Decky-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
 ```
 
 Use the filename for your version. Check the source commit in the result. SHA256SUMS detects corrupted downloads. Local builds have no GitHub attestation unless their bytes match an attested artifact. This workflow never publishes a Release.

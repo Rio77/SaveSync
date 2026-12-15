@@ -51,8 +51,8 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 En cada cambio de main, GitHub Actions ejecuta las pruebas, audita dependencias y compila ambos ZIP. Descargá **SaveSync-verified** desde la ejecución oficial y extraé ese paquete externo. Antes de instalar, verificá los ZIP internos con GitHub CLI.
 
 ```powershell
-gh attestation verify SaveSync-Decky-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
-gh attestation verify SaveSync-Windows-x64-v1.3.1.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Decky-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
+gh attestation verify SaveSync-Windows-x64-v1.3.2.zip --repo Rio77/SaveSync --signer-workflow Rio77/SaveSync/.github/workflows/verify.yml --source-ref refs/heads/main
 ```
 
 Ajustá el nombre a la versión descargada y comprobá el commit de origen. SHA256SUMS permite detectar descargas dañadas. Las compilaciones locales carecen de certificación de GitHub salvo que coincidan byte por byte con un paquete certificado. Este flujo no publica una Release.

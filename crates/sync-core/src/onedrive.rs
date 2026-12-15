@@ -417,12 +417,22 @@ impl OneDriveClient {
         let remote_archive = format!("{REMOTE_ROOT}/{game_id}/snapshot.tar.gz");
         let status = self
             .command("10s", "120s", "2")?
-            .args(["copyto", "--max-size", "576M", &remote_archive])
+            // Single-file copyto rejects filters such as --max-size.
+            .args(["copyto", "--max-transfer", "576M", "--cutoff-mode", "hard", &remote_archive])
             .arg(dest_archive)
             .stdout(Stdio::null())
             .status()?;
-        if !status.success() || !dest_archive.is_file() {
-            return Err(err("Failed to download save archive from OneDrive"));
+        if !status.success() {
+            return Err(match status.code() {
+                Some(3 | 4) => err("Save archive missing on OneDrive"),
+                Some(8) => err("Save download exceeds the 576 MiB limit"),
+                Some(code) => io::Error::other(format!("OneDrive download failed (rclone {code})")),
+                None => err("OneDrive download interrupted"),
+            });
+        }
+        let meta = fs::symlink_metadata(dest_archive)?;
+        if !meta.is_file() || crate::config::is_link(&meta) || meta.len() > 576 * 1024 * 1024 {
+            return Err(err("Invalid or oversized OneDrive archive"));
         }
         Ok(())
     }

@@ -1178,7 +1178,9 @@ impl eframe::App for SaveSyncApp {
                         {
                             ui.spinner();
                         }
-                        ui.label(RichText::new(&self.status_line).size(10.5).color(TEXT_MUTED));
+                        ui.add(egui::Label::new(
+                            RichText::new(&self.status_line).size(11.0).color(TEXT_MUTED),
+                        ).wrap()).on_hover_text(&self.status_line);
                     });
                     if let Some(ref info) = self.cloud {
                         if let Some(total) = info.total_bytes.filter(|&t| t > 0) {
