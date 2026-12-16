@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon_256.png" width="96" alt="SaveSync icon" />
+  <img src="assets/steamdeck-sync-logo.png" width="220" alt="SaveSync icon" />
 </p>
 
 # SaveSync
