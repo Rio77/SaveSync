@@ -403,6 +403,11 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
             paths.set_hidden(&game_id, hidden)?;
             Ok(serde_json::json!({ "ok": true, "hidden": hidden }))
         }
+        "grid-key" => {
+            let key:String=serde_json::from_reader(io::stdin().lock())?;
+            savesync_core::covers::save_grid_key(&paths,&key)?;
+            Ok(serde_json::json!(true))
+        }
         "cover-options" => {
             let query=require_flag(args,"--query")?;
             Ok(serde_json::to_value(savesync_core::covers::options(&paths,&query,None))?)

@@ -1,6 +1,6 @@
 {
   "name": "savesync",
-  "version": "1.6.0-alpha.5",
+  "version": "1.6.0",
   "description": "On-demand cloud save synchronizer between Windows PC and Steam Deck via Microsoft OneDrive.",
   "type": "module",
   "scripts": {

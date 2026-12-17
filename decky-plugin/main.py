@@ -539,6 +539,9 @@ class Plugin:
             lock_kind="cfg",
         )
 
+    async def grid_key(self, key: str):
+        return await asyncio.to_thread(self._run_core, "grid-key", payload=json.dumps(key), lock_kind="cfg")
+
     async def cover_options(self, query: str):
         paths = await asyncio.to_thread(self._run_core, "cover-options", "--query", query[:240], timeout=75)
         return [p for p in paths if isinstance(p, str)]

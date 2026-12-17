@@ -71,7 +71,7 @@ En Steam Deck, si falta la ruta de partida, el selector se abre en `steamapps/co
 - Se rechazan symlinks, junction points y secuencias path traversal (`..`) al escanear y extraer archivos, usando staging temporal y reemplazo atómico.
 - Todos los subprocesos (`rclone`, `savesync-core`) se ejecutan con listas explícitas de argumentos (`shell=False`).
 
-## Eden en Windows y Steam Deck (prueba 1.6)
+## Eden en Windows y Steam Deck
 
 1. Abrí el juego en Eden, guardá una vez y cerrá el emulador. En SaveSync pulsá **Actualizar** y elegí **Eden**.
 2. Comprobá el título y su carpeta. Si hay varias cuentas, elegí la carpeta del juego en la cuenta correcta. La última parte de la ruta debe coincidir con los 16 caracteres del identificador del juego.
@@ -83,7 +83,7 @@ Mientras Eden esté abierto se bloquean las transferencias de sus juegos. La sin
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
 
-## Pruebas de emuladores en 1.6.0 Alpha 4
+## Pruebas de emuladores en 1.6.0
 
 - La biblioteca muestra una plataforma por cada emulador con juegos visibles. Yuzu y Ryujinx consultan el catálogo local de Switch. En Ryujinx la detección se limita a partidas con ExtraData0 y datos en la carpeta 0. En PPSSPP, RPCS3 y Vita3K se intenta leer el título de PARAM.SFO. Cemu, Citra y Azahar usan el identificador de la carpeta.
 - RetroArch, mGBA y melonDS buscan archivos de guardado en saves. PCSX2, DuckStation y Dolphin buscan tarjetas en memcards o GC. Dolphin admite también archivos GCI individuales. Se prueban ubicaciones convencionales de usuario y subcarpetas del emulador en las raíces configuradas. Las rutas personalizadas, enlaces y distribuciones portátiles pueden no detectarse.
@@ -91,3 +91,7 @@ Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden
 - Cerrá el emulador antes de transferir. Si hay varios perfiles, verificá la ruta de cada equipo. Para iniciar pruebas, usá copias y solo favoritos. El cierre automático en Deck depende de asociar el acceso directo con el emulador. Si el juego se lanzó por otro medio, usá Actualizar.
 
 En Windows, el control de la barra inferior y el de Ajustes comparten la misma preferencia de sincronización automática. Mientras la biblioteca está abierta se comprueban las partidas cada minuto si está habilitada la comprobación periódica. Podés desactivarla en Ajustes. Se respetan la pausa, las exclusiones y el filtro de favoritos. Al cerrar la ventana se suspende la comprobación periódica y se conserva la detección opcional de cierre de juegos en la bandeja.
+
+## SteamGridDB
+
+En Cambiar portada, abrí SteamGridDB y guardá tu [clave personal](https://www.steamgriddb.com/profile/preferences/api) en cada equipo. Se almacena localmente en steamgriddb.key, en texto plano, fuera de las copias de configuración. Sin clave se siguen usando Steam y Lutris.

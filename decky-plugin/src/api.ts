@@ -215,3 +215,5 @@ export const syncFiles = callable<
 
 export const coverOptions = callable<[query:string], string[]>("cover_options");
 export const chooseCover = callable<[id:string,path:string], string>("choose_cover");
+
+export const gridKey = callable<[key:string],boolean>("grid_key");

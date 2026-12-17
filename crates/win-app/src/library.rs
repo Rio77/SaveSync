@@ -147,6 +147,7 @@ impl SaveSyncApp {
                 });
             });
         egui::SidePanel::left("sidebar")
+            .resizable(false)
             .exact_width(202.)
             .frame(egui::Frame::none().fill(SIDEBAR_BG).inner_margin(14.))
             .show(ctx, |ui| {
@@ -250,10 +251,11 @@ impl SaveSyncApp {
                         if ui
                             .add({
                                 let button =
-                                    egui::Button::new(self.tr("◧  Detalles", "◧  Details"))
-                                        .stroke(Stroke::NONE);
+                                    egui::Button::new(self.tr("◧  Detalles", "◧  Details"));
                                 if self.details {
-                                    button.fill(ui.visuals().widgets.hovered.weak_bg_fill)
+                                    button
+                                        .fill(ui.visuals().widgets.hovered.weak_bg_fill)
+                                        .stroke(Stroke::NONE)
                                 } else {
                                     button
                                 }

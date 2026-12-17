@@ -742,7 +742,7 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.6.0-alpha.5",
+    version: "1.6.0",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {

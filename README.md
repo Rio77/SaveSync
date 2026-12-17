@@ -71,7 +71,7 @@ On Steam Deck, if a save path is missing, the folder picker opens at the game's 
 - Path traversal (`..`) and symlinks/reparse points are rejected during both archive scanning and extraction, with staging + atomic rename swaps on restore.
 - All external processes (`rclone`, `savesync-core`) execute directly with explicit argument arrays (`shell=False`).
 
-## Eden on Windows and Steam Deck (1.6 preview)
+## Eden on Windows and Steam Deck
 
 1. Save once in Eden, exit the emulator, then choose **Refresh** and **Eden** in SaveSync.
 2. Check the title and folder. If multiple accounts are detected, choose the title folder under the intended account. Its final component must match the 16-character title ID.
@@ -83,10 +83,14 @@ Transfers are blocked while Eden is detected running. Sync on exit depends on de
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
 
-## Emulator preview in 1.6.0 Alpha 4
+## Emulator preview in 1.6.0
 
 Each detected emulator has a platform filter. SaveSync checks conventional user locations for Yuzu, Ryujinx (ExtraData0 with data in folder 0), PPSSPP, RPCS3, Vita3K, Cemu, Citra, Azahar, RetroArch, mGBA, melonDS, PCSX2, DuckStation and Dolphin. Portable, linked and custom layouts may require additional support.
 
 Create matching cards on both devices using the same emulator, format and filename. A download or backup restore replaces **every save on that card**. Other cards are untouched. Check the filename, since numbering follows local order. Contents are a best-effort read-only preview and may show identifiers. Exit the emulator before syncing. Test with copies and favorites first. Steam Deck exit events require a matched Steam shortcut.
 
 On Windows the bottom bar and Settings share one automatic sync switch. With periodic checks enabled, the open library checks saves every minute. Pausing, exclusions and favorites still apply. Closing the window stops periodic comparisons while the optional tray exit watcher remains available.
+
+## SteamGridDB
+
+In Change cover, open SteamGridDB and save your [personal API key](https://www.steamgriddb.com/profile/preferences/api) on each device. The key is stored locally as plain text in steamgriddb.key, outside configuration backups. Steam and Lutris remain available without a key.

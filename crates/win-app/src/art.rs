@@ -10,6 +10,7 @@ pub(super) struct Picker {
     pending: Option<Receiver<Vec<PathBuf>>>,
     images: Vec<(PathBuf, egui::TextureHandle)>,
     error: String,
+    grid_key: String,
 }
 impl Picker {
     pub(super) fn new(g: &GameRecord) -> Self {
@@ -20,6 +21,7 @@ impl Picker {
             pending: None,
             images: vec![],
             error: String::new(),
+            grid_key: String::new(),
         };
         if !g.name.starts_with("Eden · ") {
             picker.search();
@@ -153,7 +155,41 @@ impl SaveSyncApp {
                         }
                     }
                 });
-                ui.weak("Steam · Lutris     /     PNG, JPEG, WebP · 4 MiB");
+                ui.weak("SteamGridDB · Steam · Lutris     /     PNG, JPEG, WebP · 4 MiB");
+                ui.collapsing(
+                    self.tr("SteamGridDB · clave personal", "SteamGridDB · personal key"),
+                    |ui| {
+                        ui.hyperlink_to(
+                            self.tr("Obtener clave", "Get API key"),
+                            "https://www.steamgriddb.com/profile/preferences/api",
+                        );
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut p.grid_key).password(true));
+                            let save = ui
+                                .add_enabled(
+                                    !p.grid_key.trim().is_empty(),
+                                    egui::Button::new(self.tr("Guardar", "Save")),
+                                )
+                                .clicked();
+                            let remove = ui.button(self.tr("Quitar", "Remove")).clicked();
+                            if save || remove {
+                                match AppPaths::discover().and_then(|paths| {
+                                    savesync_core::covers::save_grid_key(
+                                        &paths,
+                                        if remove { "" } else { &p.grid_key },
+                                    )
+                                }) {
+                                    Ok(()) => {
+                                        p.grid_key.clear();
+                                        p.error.clear();
+                                        p.search();
+                                    }
+                                    Err(e) => p.error = e.to_string(),
+                                }
+                            }
+                        });
+                    },
+                );
                 if !p.error.is_empty() {
                     ui.colored_label(Color32::LIGHT_RED, &p.error);
                 }

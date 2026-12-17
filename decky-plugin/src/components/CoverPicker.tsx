@@ -1,11 +1,13 @@
 import React, {useState,useEffect} from "react";
 import {ModalRoot,DialogHeader,DialogBody,DialogButton,TextField,Focusable} from "@decky/ui";
 import {openFilePicker,FileSelectionType} from "@decky/api";
-import {coverOptions,chooseCover,loadLocalCovers} from "../api";
+import {gridKey,coverOptions,chooseCover,loadLocalCovers} from "../api";
 import {useI18n} from "../i18n";
 
 export function CoverPicker({id,name,save,closeModal}:{id:string;name:string;save:(image:string)=>Promise<void>;closeModal?:()=>void}){
  const {isEs,T}=useI18n();
+ const [key,setKey]=useState("");
+ const [editing,setEditing]=useState(false);
  const [query,setQuery]=useState(name);
  const [results,setResults]=useState<Array<[string,string]>>([]);
  const [busy,setBusy]=useState(false);
@@ -36,6 +38,11 @@ export function CoverPicker({id,name,save,closeModal}:{id:string;name:string;sav
  return <ModalRoot closeModal={closeModal} onCancel={closeModal}>
   <DialogHeader>{T.refreshCoverBtn}</DialogHeader>
   <DialogBody>
+   <DialogButton onClick={()=>setEditing(!editing)}>SteamGridDB · {isEs?"Clave personal":"API key"}</DialogButton>
+   {editing&&<>
+    <TextField bIsPassword value={key} onChange={e=>setKey(e.target.value)}/>
+    <DialogButton disabled={busy} onClick={async()=>{try{await gridKey(key.trim());setKey("");setEditing(false);await search()}catch(e){setError(String(e))}}}>{key.trim()?(isEs?"Guardar":"Save"):(isEs?"Quitar clave":"Remove key")}</DialogButton>
+   </>}
    <TextField value={query} onChange={e=>setQuery(e.target.value)} />
    <DialogButton disabled={busy} onClick={()=>void search()}>{busy?T.loading:T.refreshCoversBtn}</DialogButton>
    <DialogButton onClick={()=>void apply()}>{isEs?"Imagen local":"Local image"} · PNG, JPEG, WebP · 4 MiB</DialogButton>

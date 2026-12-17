@@ -17,7 +17,14 @@ pub fn find_cached_cover(paths: &AppPaths, game_id: &str) -> Option<PathBuf> {
     if validate_game_id(game_id).is_err() {
         return None;
     }
-    for ext in ["chosen.jpg","chosen.png","chosen.webp","jpg", "png", "webp"] {
+    for ext in [
+        "chosen.jpg",
+        "chosen.png",
+        "chosen.webp",
+        "jpg",
+        "png",
+        "webp",
+    ] {
         let p = paths.covers_dir.join(format!("{game_id}.{ext}"));
         if is_valid_image_file(&p) {
             return Some(p);
@@ -93,7 +100,9 @@ fn is_valid_image_file(path: &Path) -> bool {
     }
     let mut header = [0; 12];
     let len = meta.len().min(12) as usize;
-    fs::File::open(path).and_then(|mut f| f.read_exact(&mut header[..len])).is_ok()
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut header[..len]))
+        .is_ok()
         && detect_image_ext(&header[..len]).is_some()
 }
 
@@ -114,8 +123,8 @@ pub fn clean_cover_query(raw: &str) -> String {
             let is_ver = low.starts_with('v')
                 && low.len() >= 2
                 && low[1..].chars().all(|c| c.is_ascii_digit() || c == '.');
-            let is_num_ver = low.contains('.')
-                && low.chars().all(|c| c.is_ascii_digit() || c == '.');
+            let is_num_ver =
+                low.contains('.') && low.chars().all(|c| c.is_ascii_digit() || c == '.');
             !is_ver
                 && !is_num_ver
                 && !matches!(
@@ -171,7 +180,9 @@ pub fn ensure_cover_cached(
     ) {
         return Some(local);
     }
-    if crate::emulators::system(&game.game_id).is_some(){return None;}
+    if crate::emulators::system(&game.game_id).is_some() {
+        return None;
+    }
     if crate::eden::is_game(&game.game_id) && game.name.starts_with("Eden · ") {
         return None;
     }
@@ -206,11 +217,7 @@ pub fn refresh_single_cover(
     find_local_steam_cover(steam, game.steam_app_id, game.shortcut_app_id)
 }
 
-fn fetch_online_cover(
-    client: &Client,
-    paths: &AppPaths,
-    game: &GameRecord,
-) -> Option<PathBuf> {
+fn fetch_online_cover(client: &Client, paths: &AppPaths, game: &GameRecord) -> Option<PathBuf> {
     if !game.has_custom_name {
         if let Some(appid) = game.steam_app_id {
             for url in [
@@ -229,16 +236,35 @@ fn fetch_online_cover(
     }
 
     let mut queries = Vec::new();
-    for raw in [game.alt_name.as_deref().filter(|_|crate::emulators::system(&game.game_id).is_none()), Some(game.name.as_str())]
-        .into_iter()
-        .flatten()
+    for raw in [
+        game.alt_name
+            .as_deref()
+            .filter(|_| crate::emulators::system(&game.game_id).is_none()),
+        Some(game.name.as_str()),
+    ]
+    .into_iter()
+    .flatten()
     {
-        let q = clean_cover_query(&raw.replace(['™','®'],""));
-        if q.len() >= 2 && !queries.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&q)) {
+        let q = clean_cover_query(&raw.replace(['™', '®'], ""));
+        if q.len() >= 2
+            && !queries
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&q))
+        {
             queries.push(q);
         }
     }
 
+    if let Some(first) = queries.first() {
+        for url in grid_urls(paths, client, &percent_encode(first), game.steam_app_id)
+            .iter()
+            .take(2)
+        {
+            if let Some(saved) = download_and_cache(client, paths, &game.game_id, url) {
+                return Some(saved);
+            }
+        }
+    }
     for q in &queries {
         if let Some(saved) = try_lutris_igdb(client, paths, &game.game_id, q) {
             return Some(saved);
@@ -267,7 +293,9 @@ fn fetch_online_cover(
 
 fn read_cover_response(resp: reqwest::blocking::Response) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    resp.take(MAX_COVER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    resp.take(MAX_COVER_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     (bytes.len() <= MAX_COVER_BYTES).then_some(bytes)
 }
 
@@ -277,19 +305,24 @@ fn download_and_cache(
     game_id: &str,
     url: &str,
 ) -> Option<PathBuf> {
-    let bytes=fetch_image(client,url)?;
-    let ext=detect_image_ext(&bytes)?;
-    let out=paths.covers_dir.join(format!("{game_id}.{ext}"));
-    write_atomic(&out,&bytes).ok()?;
-    let _=remove_if_exists(&paths.covers_dir.join(format!("{game_id}.miss")));
+    let bytes = fetch_image(client, url)?;
+    let ext = detect_image_ext(&bytes)?;
+    let out = paths.covers_dir.join(format!("{game_id}.{ext}"));
+    write_atomic(&out, &bytes).ok()?;
+    let _ = remove_if_exists(&paths.covers_dir.join(format!("{game_id}.miss")));
     Some(out)
 }
-fn fetch_image(client:&Client,url:&str)->Option<Vec<u8>>{
+fn fetch_image(client: &Client, url: &str) -> Option<Vec<u8>> {
     let url = reqwest::Url::parse(url).ok()?;
     let host = url.domain()?;
-    if url.scheme() != "https" || url.port().is_some()
-        || !(host == "lutris.net" || host.ends_with(".lutris.net")
-            || host == "steamstatic.com" || host.ends_with(".steamstatic.com"))
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !(host == "lutris.net"
+            || host.ends_with(".lutris.net")
+            || host == "cdn2.steamgriddb.com"
+            || host == "cdn.steamgriddb.com"
+            || host == "steamstatic.com"
+            || host.ends_with(".steamstatic.com"))
     {
         return None;
     }
@@ -305,43 +338,156 @@ fn fetch_image(client:&Client,url:&str)->Option<Vec<u8>>{
     Some(bytes)
 }
 
-pub fn choose(paths:&AppPaths,id:&str,source:&std::path::Path)->io::Result<PathBuf>{
+pub fn choose(paths: &AppPaths, id: &str, source: &std::path::Path) -> io::Result<PathBuf> {
     validate_game_id(id)?;
-    if !is_valid_image_file(source){return Err(io::Error::other("PNG, JPEG, WebP · 4 MiB max"))}
-    let mut bytes=Vec::new();
-    fs::File::open(source)?.take(MAX_COVER_BYTES as u64+1).read_to_end(&mut bytes)?;
-    if bytes.len()>MAX_COVER_BYTES{return Err(io::Error::other("4 MiB max"))}
-    let ext=detect_image_ext(&bytes).ok_or_else(||io::Error::other("Invalid image"))?;
-    let dest=paths.covers_dir.join(format!("{id}.chosen.{ext}"));
-    write_atomic(&dest,&bytes)?;
-    for old in ["jpg","png","webp"]{
-        if old!=ext{let _=remove_if_exists(&paths.covers_dir.join(format!("{id}.chosen.{old}")));}
+    if !is_valid_image_file(source) {
+        return Err(io::Error::other("PNG, JPEG, WebP · 4 MiB max"));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(source)?
+        .take(MAX_COVER_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_COVER_BYTES {
+        return Err(io::Error::other("4 MiB max"));
+    }
+    let ext = detect_image_ext(&bytes).ok_or_else(|| io::Error::other("Invalid image"))?;
+    let dest = paths.covers_dir.join(format!("{id}.chosen.{ext}"));
+    write_atomic(&dest, &bytes)?;
+    for old in ["jpg", "png", "webp"] {
+        if old != ext {
+            let _ = remove_if_exists(&paths.covers_dir.join(format!("{id}.chosen.{old}")));
+        }
     }
     Ok(dest)
 }
 
-pub fn options(paths:&AppPaths,query:&str,appid:Option<u32>)->Vec<PathBuf>{
- let Ok(client)=build_http_client() else{return vec![]};
- let query=percent_encode(&query.replace(['™','®'],""));
- let mut urls=Vec::new();
- let steam=|id:u64|format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg");
- if let Some(id)=appid{urls.push(steam(id.into()));}
- let get=|url:String|client.get(url).send().ok().and_then(read_cover_response);
- if let Some(data)=get(format!("https://lutris.net/api/games?search={query}")).and_then(|b|serde_json::from_slice::<LutrisResp>(&b).ok()){
- urls.extend(data.results.into_iter().filter_map(|i|i.coverart).take(5));
- }
- if let Some(data)=get(format!("https://store.steampowered.com/api/storesearch/?term={query}&l=english&cc=US")).and_then(|b|serde_json::from_slice::<SteamSearchResp>(&b).ok()){
- urls.extend(data.items.into_iter().take(5).map(|i|steam(i.id as u64)));
- }
- let mut seen=std::collections::HashSet::new();
- urls.into_iter().filter(|url|seen.insert(url.clone())).filter_map(|url|{
- let bytes=fetch_image(&client,&url)?;
- let ext=detect_image_ext(&bytes)?;
- use sha2::Digest;
- let file=paths.covers_dir.join(format!("preview-{:x}.{ext}",sha2::Sha256::digest(&bytes)));
- write_atomic(&file,&bytes).ok()?;
- Some(file)
- }).collect()
+pub fn save_grid_key(paths: &AppPaths, key: &str) -> io::Result<()> {
+    let path = paths.data_dir.join("steamgriddb.key");
+    let key = key.trim();
+    if key.is_empty() {
+        return remove_if_exists(&path);
+    }
+    if !(16..=128).contains(&key.len())
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(io::Error::other(
+            "Invalid SteamGridDB key / Clave de SteamGridDB no válida",
+        ));
+    }
+    write_atomic(&path, key.as_bytes())
+}
+fn grid_images(body: &serde_json::Value) -> Vec<String> {
+    body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|g| {
+            !["nsfw", "humor", "epilepsy"]
+                .iter()
+                .any(|k| g[*k] == true || g[*k] == 1)
+        })
+        .filter_map(|g| g["url"].as_str())
+        .filter(|url| {
+            url.starts_with("https://cdn2.steamgriddb.com/grid/")
+                || url.starts_with("https://cdn.steamgriddb.com/grid/")
+        })
+        .take(6)
+        .map(str::to_owned)
+        .collect()
+}
+fn grid_urls(paths: &AppPaths, client: &Client, query: &str, appid: Option<u32>) -> Vec<String> {
+    let file = paths.data_dir.join("steamgriddb.key");
+    if !fs::symlink_metadata(&file)
+        .is_ok_and(|m| m.is_file() && !crate::config::is_link(&m) && m.len() <= 128)
+    {
+        return vec![];
+    }
+    let Ok(key) = fs::read_to_string(file) else {
+        return vec![];
+    };
+    // Keep credentials on the API host. Redirects are disabled; image requests never use this header.
+    let get = |endpoint: String| -> Option<serde_json::Value> {
+        let resp = client
+            .get(format!("https://www.steamgriddb.com/api/v2/{endpoint}"))
+            .bearer_auth(key.trim())
+            .send()
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        serde_json::from_slice(&read_cover_response(resp)?).ok()
+    };
+    let grids = |kind: &str, id: u64| {
+        get(format!(
+            "grids/{kind}/{id}?dimensions=600x900&types=static&nsfw=false&humor=false"
+        ))
+        .as_ref()
+        .map(grid_images)
+        .unwrap_or_default()
+    };
+    if let Some(app) = appid {
+        let images = grids("steam", app.into());
+        if !images.is_empty() {
+            return images;
+        }
+    }
+    let Some(search) = get(format!("search/autocomplete/{query}")) else {
+        return vec![];
+    };
+    let Some(id) = search["data"][0]["id"].as_u64() else {
+        return vec![];
+    };
+    grids("game", id)
+}
+
+#[test]
+fn grid_results_exclude_untrusted_and_adult_images() {
+    let data = serde_json::json!({"data":[{"url":"https://cdn2.steamgriddb.com/grid/ok.png"},{"url":"https://cdn2.steamgriddb.com/grid/skip.png","nsfw":true},{"url":"https://cdn2.steamgriddb.com.example.org/grid/a.png"}]});
+    assert_eq!(
+        grid_images(&data),
+        ["https://cdn2.steamgriddb.com/grid/ok.png"]
+    );
+}
+pub fn options(paths: &AppPaths, query: &str, appid: Option<u32>) -> Vec<PathBuf> {
+    let Ok(client) = build_http_client() else {
+        return vec![];
+    };
+    let query = percent_encode(&query.replace(['™', '®'], ""));
+    let mut urls = grid_urls(paths, &client, &query, appid);
+    let steam = |id: u64| {
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg")
+    };
+    if let Some(id) = appid {
+        urls.push(steam(id.into()));
+    }
+    let get = |url: String| client.get(url).send().ok().and_then(read_cover_response);
+    if let Some(data) = get(format!("https://lutris.net/api/games?search={query}"))
+        .and_then(|b| serde_json::from_slice::<LutrisResp>(&b).ok())
+    {
+        urls.extend(data.results.into_iter().filter_map(|i| i.coverart).take(5));
+    }
+    if let Some(data) = get(format!(
+        "https://store.steampowered.com/api/storesearch/?term={query}&l=english&cc=US"
+    ))
+    .and_then(|b| serde_json::from_slice::<SteamSearchResp>(&b).ok())
+    {
+        urls.extend(data.items.into_iter().take(5).map(|i| steam(i.id as u64)));
+    }
+    let mut seen = std::collections::HashSet::new();
+    urls.into_iter()
+        .filter(|url| seen.insert(url.clone()))
+        .filter_map(|url| {
+            let bytes = fetch_image(&client, &url)?;
+            let ext = detect_image_ext(&bytes)?;
+            use sha2::Digest;
+            let file = paths
+                .covers_dir
+                .join(format!("preview-{:x}.{ext}", sha2::Sha256::digest(&bytes)));
+            write_atomic(&file, &bytes).ok()?;
+            Some(file)
+        })
+        .collect()
 }
 
 fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {
