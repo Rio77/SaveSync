@@ -271,7 +271,7 @@ fn collect(
     (titles, names)
 }
 // Offline ID/name pairs from https://github.com/blawar/titledb (US.en.json).
-fn catalog(id: &str) -> Option<String> {
+pub(crate) fn catalog(id: &str) -> Option<String> {
     static DATA: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
     DATA.get_or_init(|| {
         let mut text = String::new();

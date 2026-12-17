@@ -14,6 +14,7 @@ const transfer=callable<[string,string,string,string,string],SyncOutcome|{error:
 let prefs:Prefs|undefined;
 let games:GameRecord[]=[];
 let last=0, stopped=false;
+const pending=new Set<number>();
 let listening=false;
 let marker=Promise.resolve();
 function block(value:boolean){
@@ -60,17 +61,21 @@ export function AutoPanel(){
 export function remember(list:GameRecord[]){games=list}
 export function automate(event:"startup"|"refresh"|"exit",id?:number){
  queue=queue.then(async()=>{
-  if(stopped||!prefs?.enabled||!prefs[event]||running())return;
-  if(event==="startup"&&Date.now()-last<60000)return;
+  if(stopped||!prefs?.enabled||!prefs[event])return;
+  if(running()){if(event==="exit"&&id)pending.add(id);return;}
+  if(event==="startup"&&Date.now()-last<2000)return;
   if(event!=="exit")last=Date.now();
-  else if(!games.length)remember(await background(false));
+  else {
+    const inventory=await background(false);
+    if(inventory.length)remember(inventory);
+  }
   const targets=games.filter(g=>eligible(g)&&(id===undefined||runtimeMatches(g,id)));
   if(!targets.length||!(await getStatus()).connected)return;
   const multiple=targets.filter(g=>event==="exit"||["upload","download"].includes(g.planned_direction)).length>1;
   let completed=0;
   beginBatch(multiple);
   try{for(const g of targets){
-    if(stopped||running()||!prefs.enabled||!prefs[event])break;
+    if(stopped||running()||!prefs.enabled||!prefs[event]){if(running()&&event==="exit"&&id)pending.add(id);break;}
     if(!eligible(g))continue;
     if(event!=="exit" && !["upload","download"].includes(g.planned_direction)){
       if(prefs.notify && (g.planned_direction==="conflict"||g.planned_direction==="unverified")&&g.remote)toast(g.name+" · "+label(g.planned_direction));
@@ -96,21 +101,45 @@ export function start(){
  stopped=false;
  const unsubscribe=subscribeProgress(()=>prefs?.notify??true);
  let sub:{unregister:()=>void}|undefined;
- const current=currentId();
- try{
- sub=(window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(({unAppID,bRunning}:{unAppID:number;bRunning:boolean})=>{
-   const id=Number(unAppID)>>>0;
-   if(!id)return;
-   window.clearTimeout(timers.get(id)); timers.delete(id);
-   if(bRunning)sessions.add(id);else sessions.delete(id);
-   if(prefs?.enabled)void block(sessions.size>0).catch(console.warn);
-   if(!bRunning&&prefs?.enabled&&prefs.exit){
-     timers.set(id,window.setTimeout(()=>{timers.delete(id);void automate("exit",id)},5000));
+ let previous=currentId()>>>0;
+ let idleTicks=0;
+ function transition(id:number,active:boolean){
+   if(!id||id===0xffffffff)return;
+   window.clearTimeout(timers.get(id));timers.delete(id);
+   if(active){sessions.add(id);pending.delete(id);}
+   else{
+     sessions.delete(id);
+     if(prefs?.enabled&&prefs.exit){
+       timers.set(id,window.setTimeout(()=>{timers.delete(id);pending.add(id);flush()},5000));
+     }
    }
- });
- listening=Boolean(sub);
- if(listening&&current>0)sessions.add(current);
+   if(prefs?.enabled)void block(running()).catch(console.warn);
+ }
+ function flush(){
+   if(running()||stopped)return;
+   for(const id of pending){pending.delete(id);void automate("exit",id);}
+ }
+ try{
+ sub=(window as any).SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(({unAppID,bRunning}:{unAppID:number;bRunning:boolean})=>transition(Number(unAppID)>>>0,bRunning));
+ listening=true;
  }catch(e){console.warn(e)}
+ // A shortcut can remain mounted and Steam sometimes omits lifetime events.
+ // Read only the in-memory foreground ID, never scan disks on this timer.
+ const poll=window.setInterval(()=>{
+   if(!prefs?.enabled)return;
+   const raw=currentId();if(raw===-1)return;
+   const now=raw>>>0;
+   idleTicks=now===0?idleTicks+1:0;
+   if(idleTicks>=4&&sessions.size){
+     for(const id of Array.from(sessions))transition(id,false);
+   }
+   if(now!==previous){
+     if(previous&&!pending.has(previous)&&!timers.has(previous))transition(previous,false);
+     if(now)transition(now,true);
+     previous=now;
+   }
+   flush();
+ },3000);
  void (async()=>{
    prefs=await settings(null);if(stopped)return;changed();
    await block(running());
@@ -118,5 +147,5 @@ export function start(){
      const list=await background(prefs.startup);if(!games.length)remember(list);await automate("startup");
    }
  })().catch(console.warn);
- return ()=>{unsubscribe();stopped=true;sub?.unregister();timers.forEach(t=>window.clearTimeout(t));timers.clear();sessions.clear();void block(true).catch(console.warn)};
+ return ()=>{window.clearInterval(poll);pending.clear();unsubscribe();stopped=true;sub?.unregister();timers.forEach(t=>window.clearTimeout(t));timers.clear();sessions.clear();void block(true).catch(console.warn)};
 }

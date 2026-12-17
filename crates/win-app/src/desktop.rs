@@ -249,7 +249,7 @@ impl Session {
         Ok(Self { child, rx, tx })
     }
 }
-struct Window(SaveSyncApp, Receiver<View>);
+struct Window(SaveSyncApp, Receiver<View>, Option<Instant>);
 impl Drop for Window {
     fn drop(&mut self) {
         if let (Ok(paths), Ok(data)) = (
@@ -272,6 +272,14 @@ impl eframe::App for Window {
                     return;
                 }
             }
+        }
+        // Recover a missed process event when the user returns to an open library.
+        if !ctx.input(|i| i.focused) {
+            self.2.get_or_insert_with(Instant::now);
+        } else if self.2.take().is_some_and(|t|t.elapsed()>=Duration::from_secs(30))
+            && self.0.auto.enabled && self.0.auto.refresh && !self.0.refreshing && self.0.active_sync_id.is_none()
+            && self.0.running_games.is_empty() {
+            send(Request::Refresh(false,true));
         }
         self.0.draw(ctx);
     }
@@ -345,7 +353,7 @@ fn window() -> eframe::Result<()> {
                 drop(tx);
                 ctx.request_repaint();
             });
-            Ok(Box::new(Window(app, rx)))
+            Ok(Box::new(Window(app, rx,None)))
         }),
     )
 }

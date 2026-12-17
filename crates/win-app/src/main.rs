@@ -71,7 +71,7 @@ enum FilterMode {
     Review,
     Steam,
     Other,
-    Eden,
+    Emulator(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,6 +212,7 @@ struct SaveSyncApp {
     hidden: bool,
     quitting: bool,
     queued_tray_refresh: Option<bool>,
+    last_compare: Instant,
     pending_auto: bool,
     closed: HashMap<String, Instant>,
     automated: bool,
@@ -291,6 +292,7 @@ impl SaveSyncApp {
             activity_limit: 0,
             activity: Vec::new(),
             queued_tray_refresh: None,
+            last_compare:Instant::now(),
             pending_auto: auto.enabled && auto.startup,
             auto,
             tray,
@@ -397,6 +399,7 @@ impl SaveSyncApp {
         let tx = self.tx.clone();
         let background = self.hidden;
         let compare = self.pending_auto;
+        if compare { self.last_compare=Instant::now(); }
         let manifest = Arc::clone(&self.manifest);
         thread::spawn(move || {
             let res = (|| -> Result<WorkerEvent, String> {
@@ -505,6 +508,9 @@ impl SaveSyncApp {
             }
             self.status_line = e.to_string();
             self.auto = old;
+        } else if self.auto.enabled && !old.enabled {
+            self.paused.store(false,Ordering::Relaxed);
+            self.queued_tray_refresh=Some(true);
         }
     }
 
@@ -549,7 +555,7 @@ impl SaveSyncApp {
                     self.focus = true;
                     if self.hidden {
                         self.hidden = false;
-                        self.queued_tray_refresh.get_or_insert(false);
+                        self.queued_tray_refresh.get_or_insert(self.auto.enabled && self.auto.startup);
                     }
                 }
                 2 => {
@@ -1515,8 +1521,17 @@ impl SaveSyncApp {
                 self.trigger_refresh(false);
             }
         }
+        if !self.hidden && self.auto.enabled && self.auto.periodic && !self.paused.load(Ordering::Relaxed)
+            && !tray::SUSPENDED.load(Ordering::Relaxed) && self.last_compare.elapsed()>=TRAY_INTERVAL
+            && self.auth.as_ref().is_some_and(|a|a.connected)
+            && !self.refreshing && self.active_sync_id.is_none() && self.closed.is_empty()
+            && self.games.iter().any(|g|self.auto.eligible(g)&&!self.running_games.contains_key(&g.game_id)){
+            self.pending_auto=true;
+            self.dirty=true;
+            self.trigger_refresh(false);
+        }
         let watch = tray::WATCH.load(Ordering::Relaxed);
-        let interval = if self.hidden {
+        let interval = if self.hidden && watch && !self.running_games.is_empty(){Duration::from_secs(5)}else if self.hidden {
             TRAY_INTERVAL
         } else {
             Duration::from_secs(3)
@@ -1544,7 +1559,8 @@ impl SaveSyncApp {
         } else if !self.closed.is_empty() {
             Some(Duration::from_millis(500))
         } else if !self.games.is_empty() && (!self.hidden || watch) {
-            Some(interval.saturating_sub(self.last_proc_scan.elapsed()))
+            let due=if watch&&tray::DIRTY.load(Ordering::Relaxed){Duration::from_secs(1)}else if watch&&!self.running_games.is_empty(){Duration::from_secs(5)}else{interval};
+            Some(due.saturating_sub(self.last_proc_scan.elapsed()))
         } else {
             None
         }
@@ -2250,6 +2266,7 @@ ui.heading(self.tr("Ajustes y cuenta","Settings & account"));ui.add_space(12.); 
                 ui.radio_value(&mut self.auto.favorites,false,if es{"Todos"}else{"All games"});
             });
             setting!(ui,startup,"Al abrir SaveSync","When SaveSync starts");
+            setting!(ui,periodic,"Comprobar cada minuto con la biblioteca abierta","Check every minute while the library is open");
             setting!(ui,refresh,"Al pulsar Actualizar","On manual refresh");
             setting!(ui,exit,"Subir al cerrar un juego","Upload on game exit");
             setting!(ui,notify,"Mostrar notificaciones","Show notifications");

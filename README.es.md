@@ -82,3 +82,12 @@ SaveSync busca la NAND local y lee los identificadores de partidas y de la cach�
 Mientras Eden esté abierto se bloquean las transferencias de sus juegos. La sincronización al cerrar requiere que SaveSync detecte el proceso en Windows o que Steam notifique el cierre del acceso directo asociado en Deck. Si no ocurre, usá **Actualizar**. Las instalaciones portátiles fuera de las rutas estándar pueden requerir asignación manual.
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
+
+## Pruebas de emuladores en 1.6.0 Alpha 4
+
+- La biblioteca muestra una plataforma por cada emulador con juegos visibles. Yuzu y Ryujinx consultan el catálogo local de Switch. En Ryujinx la detección se limita a partidas con ExtraData0 y datos en la carpeta 0. En PPSSPP, RPCS3 y Vita3K se intenta leer el título de PARAM.SFO. Cemu, Citra y Azahar usan el identificador de la carpeta.
+- RetroArch, mGBA y melonDS buscan archivos de guardado en saves. PCSX2, DuckStation y Dolphin buscan tarjetas en memcards o GC. Dolphin admite también archivos GCI individuales. Se prueban ubicaciones convencionales de usuario y subcarpetas del emulador en las raíces configuradas. Las rutas personalizadas, enlaces y distribuciones portátiles pueden no detectarse.
+- Creá la tarjeta en ambos equipos con el mismo nombre de archivo y el mismo formato. Cada tarjeta es una unidad de sincronización. Cargar una copia o recuperar su backup reemplaza **todas las partidas de esa tarjeta**. Los demás archivos de la carpeta quedan intactos. Revisá el nombre del archivo porque el número mostrado depende del orden local. La lista de contenido es orientativa y algunos títulos aparecen como códigos.
+- Cerrá el emulador antes de transferir. Si hay varios perfiles, verificá la ruta de cada equipo. Para iniciar pruebas, usá copias y solo favoritos. El cierre automático en Deck depende de asociar el acceso directo con el emulador. Si el juego se lanzó por otro medio, usá Actualizar.
+
+En Windows, el control de la barra inferior y el de Ajustes comparten la misma preferencia de sincronización automática. Mientras la biblioteca está abierta se comprueban las partidas cada minuto si está habilitada la comprobación periódica. Podés desactivarla en Ajustes. Se respetan la pausa, las exclusiones y el filtro de favoritos. Al cerrar la ventana se suspende la comprobación periódica y se conserva la detección opcional de cierre de juegos en la bandeja.

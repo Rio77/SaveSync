@@ -79,6 +79,7 @@ fn history(
         state.folder = dir.to_owned();
         state.baseline = None;
     }
+    if let Some(one)=crate::emulators::selection(id,dir)?{state.selected=Some(one);}
     Ok(state)
 }
 
@@ -224,6 +225,7 @@ pub fn sync_guarded<B: CloudBackend>(
 ) -> io::Result<SyncOutcome> {
     let guard = || {
         guard()?;
+        crate::emulators::check(&record.game_id)?;
         crate::eden::check(&record.game_id, Path::new(record.save_path.as_deref().unwrap_or_default()))
     };
     guard()?;
@@ -235,6 +237,7 @@ pub fn sync_guarded<B: CloudBackend>(
         )
     })?;
     let save_dir = PathBuf::from(save_path_str);
+    crate::emulators::validate(paths,&record.game_id,&save_dir)?;
     paths.validate_save_path(&save_dir)?;
     let mut state = history(paths, &record.game_id, &save_dir, record.remote.as_ref())?;
     let local = scan_selected(&save_dir, state.selected.as_ref())?;
@@ -417,6 +420,8 @@ pub fn restore_game_backup(paths: &AppPaths, record: &GameRecord) -> io::Result<
         )
     })?;
     let save_dir = PathBuf::from(save_path_str);
+    crate::emulators::validate(paths,&record.game_id,&save_dir)?;
+    crate::emulators::check(&record.game_id)?;
     crate::eden::check(&record.game_id, &save_dir)?;
     let state = history(paths, &record.game_id, &save_dir, record.remote.as_ref())?;
     let backup = restore_selected(paths, &record.game_id, &save_dir, state.selected.as_ref())?;

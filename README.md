@@ -82,3 +82,11 @@ SaveSync checks local NAND saves and Eden's title cache. Unknown names appear as
 Transfers are blocked while Eden is detected running. Sync on exit depends on detecting Eden on Windows or receiving a matching Steam shortcut exit event on Deck. Otherwise use **Refresh**. Portable installations outside standard locations may need manual setup.
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
+
+## Emulator preview in 1.6.0 Alpha 4
+
+Each detected emulator has a platform filter. SaveSync checks conventional user locations for Yuzu, Ryujinx (ExtraData0 with data in folder 0), PPSSPP, RPCS3, Vita3K, Cemu, Citra, Azahar, RetroArch, mGBA, melonDS, PCSX2, DuckStation and Dolphin. Portable, linked and custom layouts may require additional support.
+
+Create matching cards on both devices using the same emulator, format and filename. A download or backup restore replaces **every save on that card**. Other cards are untouched. Check the filename, since numbering follows local order. Contents are a best-effort read-only preview and may show identifiers. Exit the emulator before syncing. Test with copies and favorites first. Steam Deck exit events require a matched Steam shortcut.
+
+On Windows the bottom bar and Settings share one automatic sync switch. With periodic checks enabled, the open library checks saves every minute. Pausing, exclusions and favorites still apply. Closing the window stops periodic comparisons while the optional tray exit watcher remains available.

@@ -1,5 +1,30 @@
 use super::*;
 use egui::{pos2, vec2, Align2, FontId, Rect, Sense};
+fn platform(id: &str) -> Option<&'static str> {
+    let key = if savesync_core::eden::is_game(id) {
+        "eden"
+    } else {
+        savesync_core::emulators::system(id)?
+    };
+    Some(match key {
+        "azahar" => "Azahar",
+        "cemu" => "Cemu",
+        "citra" => "Citra",
+        "dolphin" => "Dolphin",
+        "duckstation" => "DuckStation",
+        "eden" => "Eden",
+        "melonds" => "melonDS",
+        "mgba" => "mGBA",
+        "pcsx2" => "PCSX2",
+        "ppsspp" => "PPSSPP",
+        "retroarch" => "RetroArch",
+        "rpcs3" => "RPCS3",
+        "ryujinx" => "Ryujinx",
+        "vita3k" => "Vita3K",
+        "yuzu" => "Yuzu",
+        _ => return None,
+    })
+}
 impl SaveSyncApp {
     pub(super) fn draw_activity(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -72,6 +97,11 @@ impl SaveSyncApp {
                     if ui.button("OneDrive").clicked() {
                         self.tab = Tab::Account;
                     }
+                    let old = self.auto.clone();
+                    let label = self.tr("Sincro automática", "Auto-sync");
+                    if ui.checkbox(&mut self.auto.enabled, label).changed() {
+                        self.save_preferences(old);
+                    }
                     if self.refreshing || self.active_sync_id.is_some() {
                         ui.spinner();
                     }
@@ -121,13 +151,24 @@ impl SaveSyncApp {
             .frame(egui::Frame::none().fill(SIDEBAR_BG).inner_margin(14.))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(10.);
-                    ui.horizontal(|ui| {
+                    ui.vertical_centered(|ui| {
                         if let Some(tex) = &self.app_icon_tex {
-                            ui.image((tex.id(), Vec2::splat(34.)));
+                            ui.image((tex.id(), Vec2::splat(104.)));
                         }
-                        ui.label(RichText::new("SaveSync").strong().size(20.));
                     });
+                    let mut systems = vec![("◉", FilterMode::Steam)];
+                    let detected: std::collections::BTreeSet<_> = self
+                        .games
+                        .iter()
+                        .filter(|g| !g.is_hidden)
+                        .filter_map(|g| platform(&g.game_id))
+                        .collect();
+                    systems.extend(
+                        detected
+                            .into_iter()
+                            .map(|name| ("◇", FilterMode::Emulator(name))),
+                    );
+                    systems.push(("◇", FilterMode::Other));
                     for (section, items) in [
                         (
                             self.tr("Biblioteca", "Library"),
@@ -139,14 +180,7 @@ impl SaveSyncApp {
                                 ("?", FilterMode::NoPath),
                             ][..],
                         ),
-                        (
-                            self.tr("Plataformas", "Platforms"),
-                            &[
-                                ("◉", FilterMode::Steam),
-                                ("◈", FilterMode::Eden),
-                                ("◇", FilterMode::Other),
-                            ][..],
-                        ),
+                        (self.tr("Plataformas", "Platforms"), systems.as_slice()),
                     ] {
                         heading(ui, section);
                         for &(icon, f) in items {
@@ -214,10 +248,16 @@ impl SaveSyncApp {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .add(
-                                egui::Button::new(self.tr("◧  Detalles", "◧  Details"))
-                                    .selected(self.details),
-                            )
+                            .add({
+                                let button =
+                                    egui::Button::new(self.tr("◧  Detalles", "◧  Details"))
+                                        .stroke(Stroke::NONE);
+                                if self.details {
+                                    button.fill(ui.visuals().widgets.hovered.weak_bg_fill)
+                                } else {
+                                    button
+                                }
+                            })
                             .clicked()
                         {
                             self.details = !self.details;
@@ -257,6 +297,16 @@ impl SaveSyncApp {
                             .cloned()
                         {
                             ui.heading(&rec.name);
+                            if rec.game_id.starts_with("emu_") {
+                                if let Some(list) = &rec.alt_name {
+                                    ui.weak(self.tr("Contenido de la tarjeta", "Card contents"));
+                                    for title in list.lines() {
+                                        ui.label(title);
+                                    }
+                                    ui.separator();
+                                }
+                            }
+
                             if savesync_core::eden::is_game(&rec.game_id) {
                                 ui.weak(format!("Eden · {}", &rec.game_id[5..]));
                                 if rec.save_path.is_none() {
@@ -309,7 +359,7 @@ impl SaveSyncApp {
             FilterMode::Pending => self.tr("Pendientes", "Pending"),
             FilterMode::NoPath => self.tr("Sin ruta", "No folder"),
             FilterMode::Steam => "Steam",
-            FilterMode::Eden => "Eden",
+            FilterMode::Emulator(name) => name,
             FilterMode::Other => self.tr("Otros juegos", "Other games"),
         }
     }
@@ -352,6 +402,14 @@ impl SaveSyncApp {
         }
     }
     fn menu(&mut self, ui: &mut egui::Ui, rec: &GameRecord) {
+        if rec.game_id.starts_with("emu_") && rec.save_path.is_none() {
+            for path in &rec.candidate_paths {
+                if ui.button(path).clicked() {
+                    self.trigger_set_path(rec.game_id.clone(), PathBuf::from(path));
+                    ui.close_menu();
+                }
+            }
+        }
         if savesync_core::eden::is_game(&rec.game_id) && rec.save_path.is_none() {
             for path in &rec.candidate_paths {
                 let dir = PathBuf::from(path);
@@ -475,7 +533,7 @@ impl SaveSyncApp {
         if let Some(ref sp) = rec.save_path {
             if ui
                 .add_enabled(
-                    !this_busy,
+                    !this_busy && !savesync_core::emulators::single(&rec.game_id),
                     egui::Button::new(self.tr("Archivos a sincronizar…", "Files to sync…")),
                 )
                 .clicked()
@@ -536,7 +594,10 @@ impl SaveSyncApp {
                 self.trigger_set_path(rec.game_id.clone(), folder);
             }
         }
-        if rec.manual_path.is_some() && rec.source == SaveSourceKind::ManualOverride {
+        if rec.manual_path.is_some()
+            && (rec.source == SaveSourceKind::ManualOverride
+                || rec.source == SaveSourceKind::Emulator)
+        {
             if ui
                 .button(self.tr("↺ Usar ruta automática", "↺ Use Auto Path"))
                 .clicked()
@@ -565,7 +626,7 @@ impl SaveSyncApp {
             .clicked()
         {
             ui.close_menu();
-            self.picker=Some(art::Picker::new(rec));
+            self.picker = Some(art::Picker::new(rec));
         }
         if ui
             .button(self.tr("👁 Ocultar juego", "👁 Hide Game"))
@@ -606,9 +667,10 @@ impl SaveSyncApp {
                     SyncDirection::Upload | SyncDirection::Download
                 ),
                 FilterMode::Steam => g.steam_app_id.is_some() && g.shortcut_app_id.is_none(),
-                FilterMode::Eden => savesync_core::eden::is_game(&g.game_id),
+                FilterMode::Emulator(name) => platform(&g.game_id) == Some(name),
                 FilterMode::Other => {
-                    !savesync_core::eden::is_game(&g.game_id)
+                    !g.game_id.starts_with("emu_")
+                        && !savesync_core::eden::is_game(&g.game_id)
                         && (g.steam_app_id.is_none() || g.shortcut_app_id.is_some())
                 }
             })
@@ -688,9 +750,9 @@ impl SaveSyncApp {
         let gap = 18.;
         let columns = (((available + gap) / (self.tile + gap)).round() as usize).max(1);
         let width = ((available + gap) / columns as f32 - gap).min(285.);
-        let height = width * 1.5 + 65.;
+        let height = width * 1.5 + 72.;
         egui::ScrollArea::vertical()
-            .id_salt((self.filter as u8, &self.search))
+            .id_salt((self.title(self.filter), &self.search))
             .show_rows(ui, height, games.len().div_ceil(columns), |ui, range| {
                 let rows = &games[range.start * columns..(range.end * columns).min(games.len())];
                 self.on_screen = rows
@@ -721,8 +783,8 @@ impl SaveSyncApp {
             p.text(
                 cover.center_bottom() - vec2(0., w * 0.105),
                 Align2::CENTER_CENTER,
-                if savesync_core::eden::is_game(&g.game_id) {
-                    "E D E N"
+                if let Some(name) = platform(&g.game_id) {
+                    name
                 } else if g.steam_app_id.is_some() && g.shortcut_app_id.is_none() {
                     "S T E A M"
                 } else {
@@ -764,12 +826,55 @@ impl SaveSyncApp {
         job.wrap.break_anywhere = true;
         clipped.galley(label, p.layout_job(job), Color32::WHITE);
         let (txt, col) = self.state(g);
+        let size = p
+            .layout_no_wrap(txt.to_owned(), FontId::proportional(13.), col)
+            .size();
+        let action = Rect::from_center_size(
+            pos2(cover.center().x, label.y + 33.),
+            vec2((size.x + 22.).min(w - 6.), 26.),
+        );
+        let enabled = self.auth.as_ref().is_some_and(|a| a.connected)
+            && g.save_path.is_some()
+            && matches!(
+                g.planned_direction,
+                SyncDirection::Upload | SyncDirection::Download
+            )
+            && !self.running_games.contains_key(&g.game_id)
+            && self.active_sync_id.as_ref() != Some(&g.game_id)
+            && !self.is_queued(&g.game_id);
+        let review = !enabled
+            && (g.save_path.is_none()
+                || matches!(
+                    g.planned_direction,
+                    SyncDirection::Conflict | SyncDirection::Unverified
+                ));
+        let hover = (enabled || review)
+            && r.hovered()
+            && ui
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|pos| action.contains(pos));
+        if enabled || review {
+            clipped.rect_filled(
+                action,
+                7.,
+                col.gamma_multiply(if hover { 0.42 } else { 0.16 }),
+            );
+            clipped.rect_stroke(
+                action,
+                7.,
+                Stroke::new(1.0_f32, col.gamma_multiply(if hover { 1. } else { 0.55 })),
+            );
+            if hover {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+        }
         clipped.text(
-            label + vec2(0., 23.),
-            Align2::LEFT_TOP,
+            action.center(),
+            Align2::CENTER_CENTER,
             txt,
             FontId::proportional(13.),
-            col,
+            if hover { Color32::WHITE } else { col },
         );
         let on_star = r
             .interact_pointer_pos()
@@ -779,15 +884,10 @@ impl SaveSyncApp {
         } else if r.clicked() || r.secondary_clicked() {
             self.selected = Some(g.game_id.clone());
         }
-        if r.double_clicked()
-            && !on_star
-            && self.auth.as_ref().is_some_and(|a| a.connected)
-            && g.save_path.is_some()
-            && matches!(
-                g.planned_direction,
-                SyncDirection::Upload | SyncDirection::Download
-            )
-        {
+        if r.clicked() && hover && review {
+            self.details = true;
+        }
+        if r.clicked() && !r.double_clicked() && hover && enabled {
             self.guarded_enqueue_sync_job(g.clone(), SyncJobKind::Sync(SyncMode::Auto));
         }
         r.context_menu(|ui| {
@@ -916,4 +1016,3 @@ fn landscape(p: &egui::Painter, r: Rect, name: &str) {
     );
     p.galley(at(0.5, 0.27) - galley.size() * 0.5, galley, Color32::WHITE);
 }
-

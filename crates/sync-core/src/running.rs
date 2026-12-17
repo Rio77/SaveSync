@@ -81,6 +81,10 @@ pub fn detect_running_game_ids(
         .collect();
 
     for game in games {
+        if crate::emulators::system(&game.game_id).is_some(){
+            if let Some(p)=procs.iter().find(|p|crate::emulators::matches(&game.game_id,&p.exe_name)){out.insert(game.game_id.clone(),p.exe_name.clone());}
+            continue;
+        }
         if crate::eden::is_game(&game.game_id) {
             if let Some(p) = procs.iter().find(|p| crate::eden::executable(&p.exe_name)) {
                 out.insert(game.game_id.clone(), p.exe_name.clone());

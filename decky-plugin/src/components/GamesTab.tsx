@@ -70,6 +70,8 @@ function normTitle(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+const platforms:Record<string,string>={"azahar": "Azahar", "cemu": "Cemu", "citra": "Citra", "dolphin": "Dolphin", "duckstation": "DuckStation", "eden": "Eden", "melonds": "melonDS", "mgba": "mGBA", "pcsx2": "PCSX2", "ppsspp": "PPSSPP", "retroarch": "RetroArch", "rpcs3": "RPCS3", "ryujinx": "Ryujinx", "vita3k": "Vita3K", "yuzu": "Yuzu"};
+const platform=(id:string)=>id.startsWith("eden_")?"eden":id.startsWith("emu_")?id.split("_")[1]:"";
 export const GamesTab: React.FC<Props> = ({
   games,
   covers,
@@ -98,7 +100,7 @@ export const GamesTab: React.FC<Props> = ({
 }) => {
   const { isEs, T } = useI18n();
   const progress=useProgress();
-  const [filterMode, setFilterMode] = useState<"all" | "pending" | "nopath" | "eden">("all");
+  const [filterMode, setFilterMode] = useState<string>("all");
   const [sortMode, setSortMode] = useState<"smart" | "az" | "recent">("smart");
 
   const nonHidden = useMemo(() => games.filter((g) => !g.is_hidden), [games]);
@@ -122,7 +124,7 @@ export const GamesTab: React.FC<Props> = ({
 
   const visibleGames = useMemo(() => {
     let list = nonHidden.filter((g) => {
-      if (filterMode === "eden") return g.game_id.startsWith("eden_");
+      if (platforms[filterMode]) return platform(g.game_id)===filterMode;
       if (filterMode === "pending") {
         return g.planned_direction === "upload" || g.planned_direction === "download";
       }
@@ -264,7 +266,7 @@ export const GamesTab: React.FC<Props> = ({
         id: "files",
         label: isEs ? "Archivos a sincronizar…" : "Files to sync…",
         icon: <FaCheck size={11} />,
-        disabled: thisSyncBusy || !hasSaveDir,
+        disabled: thisSyncBusy || !hasSaveDir || /^emu_[^_]+_file_/.test(game.game_id),
         onSelect: () => showModal(<FilesModal game={game} onSaved={onRefresh} />),
       },
       {
@@ -353,7 +355,7 @@ export const GamesTab: React.FC<Props> = ({
         separatorBefore: true,
         onSelect: () => void pickManualFolder(game),
       },
-      ...(game.manual_path && game.source === "manual_override"
+      ...(game.manual_path && (game.source === "manual_override" || game.source === "emulator")
         ? [
             {
               id: "clear-folder",
@@ -386,7 +388,7 @@ export const GamesTab: React.FC<Props> = ({
     showModal(
       <ActionMenuModal
         title={game.name}
-        subtitle={game.save_path || game.game_id}
+        subtitle={game.game_id.startsWith("emu_") && game.alt_name ? game.alt_name.split("\n").join(" · ") : game.save_path || game.game_id}
         items={items}
       />
     );
@@ -589,7 +591,7 @@ export const GamesTab: React.FC<Props> = ({
           {([
             { id: "all" as const, label: `${T.filterAll} (${nonHidden.length})` },
             { id: "pending" as const, label: `${T.filterPending} (${pendingCount})` },
-            ...(nonHidden.some(g => g.game_id.startsWith("eden_")) ? [{id:"eden" as const,label:"Eden"}] : []),
+            ...Object.entries(platforms).filter(([id])=>nonHidden.some(g=>platform(g.game_id)===id)).map(([id,label])=>({id,label})),
             { id: "nopath" as const, label: `${T.filterNoPath} (${noPathCount})` },
           ]).map((f) => (
             <Focusable

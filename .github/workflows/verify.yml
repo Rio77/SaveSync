@@ -70,6 +70,7 @@ jobs:
           cd decky-plugin
           npm ci --ignore-scripts --no-audit
           npm run typecheck
+          node test-automatic.cjs
           npm run build
           python3 -m py_compile main.py
           cd ..
@@ -80,6 +81,7 @@ jobs:
           core=target/x86_64-unknown-linux-musl/release/savesync-core
           python3 scripts/package.py --linux "$core"
           unzip -q dist-release/*.zip -d "$RUNNER_TEMP/test"
+          python3 scripts/test_cards.py "$RUNNER_TEMP/test/SaveSync/bin/savesync-core"
           python3 scripts/test_eden.py "$RUNNER_TEMP/test/SaveSync/bin/savesync-core"
           python3 scripts/test_transfer.py "$RUNNER_TEMP/test/SaveSync/bin/savesync-core"
           cd "$RUNNER_TEMP/test/SaveSync"
@@ -99,6 +101,8 @@ jobs:
           cargo build --locked -p savesync-deck-cli
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$env:RUNNER_TEMP/test/SaveSync/rclone.exe" target/debug/rclone.exe
+          python scripts/test_cards.py target/debug/savesync-core.exe
+          if ($LASTEXITCODE) { exit 1 }
           python scripts/test_eden.py target/debug/savesync-core.exe
           if ($LASTEXITCODE) { exit 1 }
           python scripts/test_transfer.py target/debug/savesync-core.exe

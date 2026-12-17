@@ -171,6 +171,7 @@ pub fn ensure_cover_cached(
     ) {
         return Some(local);
     }
+    if crate::emulators::system(&game.game_id).is_some(){return None;}
     if crate::eden::is_game(&game.game_id) && game.name.starts_with("Eden · ") {
         return None;
     }
@@ -228,7 +229,7 @@ fn fetch_online_cover(
     }
 
     let mut queries = Vec::new();
-    for raw in [game.alt_name.as_deref(), Some(game.name.as_str())]
+    for raw in [game.alt_name.as_deref().filter(|_|crate::emulators::system(&game.game_id).is_none()), Some(game.name.as_str())]
         .into_iter()
         .flatten()
     {

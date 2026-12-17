@@ -66,21 +66,24 @@ impl SaveSyncApp {
     pub(super) fn language_setting(&mut self, ui: &mut egui::Ui) {
         let old = self.preference;
         let auto = self.tr("Automático", "Automatic");
-        egui::ComboBox::from_label(self.tr("Idioma", "Language"))
-            .selected_text(match old {
-                None => auto,
-                Some(Lang::Es) => "Español",
-                Some(Lang::En) => "English",
-            })
-            .show_ui(ui, |ui| {
-                for (v, name) in [
-                    (None, auto),
-                    (Some(Lang::Es), "Español"),
-                    (Some(Lang::En), "English"),
-                ] {
-                    ui.selectable_value(&mut self.preference, v, name);
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.label(self.tr("Idioma", "Language"));
+            egui::ComboBox::from_id_salt("language")
+                .selected_text(match old {
+                    None => auto,
+                    Some(Lang::Es) => "Español",
+                    Some(Lang::En) => "English",
+                })
+                .show_ui(ui, |ui| {
+                    for (v, name) in [
+                        (None, auto),
+                        (Some(Lang::Es), "Español"),
+                        (Some(Lang::En), "English"),
+                    ] {
+                        ui.selectable_value(&mut self.preference, v, name);
+                    }
+                });
+        });
         if old != self.preference {
             self.lang = self.preference.unwrap_or_else(detect_lang);
             send(Request::Language(self.lang));

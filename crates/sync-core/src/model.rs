@@ -81,6 +81,7 @@ pub enum SyncMode {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SaveSourceKind {
+    Emulator,
     Eden,
     SteamAuto,
     SteamHeuristic,

@@ -54,7 +54,18 @@ let sidebarTabRegistered = false;
 
 import logo from "./logo";
 const SaveSyncBrandIcon: React.FC<{size?: number}> = ({size=22}) => <img src={logo} width={size} height={size} alt="SaveSync" />;
-const SaveSyncMonoIcon = SaveSyncBrandIcon;
+const SAVESYNC_CLOUD_PATH =
+  "M17.5 52h30.5c7.2 0 13-5.6 13-12.6 0-6.5-4.9-11.8-11.2-12.5C47.3 17.6 39.2 11 29.8 11c-10.1 0-18.3 7.6-19.3 17.4C5.2 29.8 2 34.4 2 40c0 6.6 5.4 12 12 12h3.5z";
+const SAVESYNC_ARROWS_PATH =
+  "M24.2 35.8a8.4 8.4 0 0 1 13.4-2.8l1.7-1.9 1.6 6.4-6.5-.8 1.5-1.7a5.6 5.6 0 0 0-9.1 1.9l-2.6-1.1zm15.6 3.4a8.4 8.4 0 0 1-13.4 2.8l-1.7 1.9-1.6-6.4 6.5.8-1.5 1.7a5.6 5.6 0 0 0 9.1-1.9l2.6 1.1z";
+
+const SaveSyncMonoIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0, display: "block" }}>
+    <path d={`${SAVESYNC_CLOUD_PATH} ${SAVESYNC_ARROWS_PATH}`} fill="currentColor" fillRule="evenodd" />
+  </svg>
+);
+
+
 
 interface DeckyTabsHookLike {
   tabs?: Array<{ id: QuickAccessTab | number }>;
@@ -182,6 +193,7 @@ const Content: React.FC = () => {
     }
   }, []);
 
+  const visibilityRef=React.useRef<HTMLDivElement>(null);
   const refresh = useCallback(async (fetchCloud = false, event?: "startup"|"refresh") => {
     setRefreshing(true);
     try {
@@ -242,8 +254,21 @@ const Content: React.FC = () => {
       }:g)));
     };
     window.addEventListener("savesync-games",listener);
-    void refresh(false,"startup");
-    return ()=>window.removeEventListener("savesync-games",listener);
+    const node=visibilityRef.current;
+    let visible=false;
+    let intersects=false;
+    const check=()=>{
+      const shown=intersects&&!document.hidden&&!!node&&node.getClientRects().length>0;
+      if(shown&&!visible)void refresh(false,"startup");
+      visible=shown;
+    };
+    const observer=new IntersectionObserver(entries=>{
+      intersects=entries.some(e=>e.isIntersecting);
+      check();
+    });
+    if(node)observer.observe(node);
+    document.addEventListener("visibilitychange",check);
+    return ()=>{document.removeEventListener("visibilitychange",check);observer.disconnect();window.removeEventListener("savesync-games",listener);};
   }, [refresh]);
 
   useEffect(() => {
@@ -368,10 +393,10 @@ const Content: React.FC = () => {
   return (
     <Focusable onButtonDown={handleRootButtonDown}>
       <SaveSyncStyles />
-      <div style={{ padding: "4px 12px 2px", display: "flex", flexDirection: "column", gap: "7px" }}>
+      <div ref={visibilityRef} style={{ padding: "4px 12px 2px", display: "flex", flexDirection: "column", gap: "7px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <SaveSyncBrandIcon size={22} />
+            <SaveSyncBrandIcon size={36} />
             <span style={{ fontSize: "13px", fontWeight: 800, color: "#f8fafc" }}>{strings.title}</span>
             <span
               style={{
@@ -717,7 +742,7 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.6.0-alpha.3",
+    version: "1.6.0-alpha.5",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {

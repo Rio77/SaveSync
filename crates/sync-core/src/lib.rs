@@ -13,3 +13,5 @@ pub mod automatic;
 pub mod activity;
 
 pub mod eden;
+
+pub mod emulators;

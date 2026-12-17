@@ -1,6 +1,6 @@
 use crate::config::{ensure_private_dir, is_link, now_utc_ms, sync_directory, write_atomic, AppPaths};
 use crate::model::{validate_game_id, BackupInfo};
-use crate::snapshot::{pack_save_dir, scan_save_dir, unpack_save_archive_safe};
+use crate::snapshot::{ scan_save_dir, unpack_save_archive_safe};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -35,7 +35,8 @@ pub fn create_single_backup(
     game_id: &str,
     save_dir: &Path,
 ) -> io::Result<Option<BackupInfo>> {
-    let Some(_) = scan_save_dir(save_dir)? else {
+    let card=crate::emulators::selection(game_id,save_dir)?;
+    let Some(_) = crate::snapshot::scan_selected(save_dir,card.as_ref())? else {
         return Ok(None);
     };
     let bdir = game_backup_dir(paths, game_id)?;
@@ -48,7 +49,7 @@ pub fn create_single_backup(
     let _ = fs::remove_file(&new_archive);
     let _ = fs::remove_file(&prev_archive);
 
-    let summary = pack_save_dir(save_dir, &new_archive)?;
+    let summary = crate::snapshot::pack_selected(save_dir,&new_archive,card.as_ref())?;
     let compressed_bytes = fs::metadata(&new_archive)?.len();
     // Verify the freshly created backup unpacks cleanly before replacing any previous backup.
     let verify_dir = bdir.join(".verify-unpack");
@@ -145,6 +146,24 @@ pub(crate) fn apply_checked_archive(
         }
     }
 
+    if crate::emulators::single(game_id){
+        // Never replace a shared card directory. Accept exactly the existing local filename.
+        let result=(||{
+            let names=crate::emulators::selection(game_id,save_dir)?.ok_or_else(||io::Error::other("Missing card"))?;
+            if crate::snapshot::file_names(&incoming_dir)?!=names||selected!=Some(&names){return Err(io::Error::other("Card mismatch"))}
+            let file=names.first().unwrap();
+            let src=incoming_dir.join(file);
+            if fs::metadata(&src)?.len()>128*1024*1024{return Err(io::Error::other("Card too large"))}
+            let bytes=fs::read(src)?;
+            let backup=create_single_backup(paths,game_id,save_dir)?;
+            guard()?;
+            crate::emulators::check(game_id)?;
+            write_atomic(&save_dir.join(file),&bytes)?;
+            Ok(backup)
+        })();
+        let _=fs::remove_dir_all(&incoming_dir);
+        return result;
+    }
     if let Some(names) = selected {
         if let Err(e) = crate::snapshot::merge_selected(save_dir, &incoming_dir, names) {
             let _ = fs::remove_dir_all(&incoming_dir);
@@ -159,7 +178,7 @@ pub(crate) fn apply_checked_archive(
         }
     };
 
-    if let Err(e)=guard(){
+    if let Err(e)=guard().and_then(|_|crate::emulators::check(game_id)){
         let _=fs::remove_dir_all(&incoming_dir);
         return Err(e);
     }

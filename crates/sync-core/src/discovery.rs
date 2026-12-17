@@ -33,7 +33,7 @@ pub(crate) struct VarContext {
 }
 
 #[cfg(windows)]
-fn documents_folder() -> Option<PathBuf> {
+pub(crate) fn documents_folder() -> Option<PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
     use windows_sys::Win32::{
         System::Com::CoTaskMemFree,
@@ -62,7 +62,7 @@ fn documents_folder() -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn documents_folder() -> Option<PathBuf> {
+pub(crate) fn documents_folder() -> Option<PathBuf> {
     None
 }
 
@@ -1016,6 +1016,25 @@ fn discover_scoped(
         });
     }
 
+    for entry in crate::emulators::discover(paths,filter.is_some()) {
+        let id=&entry.id;
+        let system=crate::emulators::system(id).unwrap();
+        let remote=remote_games.get(id).cloned();
+        let manual=cfg.manual_paths.get(id).map(PathBuf::from).filter(|p|entry.candidates.contains(p));
+        let dest=manual.clone().or(entry.folder).filter(|p|paths.validate_save_path(p).is_ok());
+        let (local,planned_direction)=inspect(paths,id,dest.as_deref(),remote.as_ref());
+        let name=cfg.custom_names.get(id).cloned().unwrap_or(entry.name);
+        let shortcut=steam.shortcuts.iter().find(|s|s.name.eq_ignore_ascii_case(system)||crate::emulators::matches(id,&s.exe.file_name().unwrap_or_default().to_string_lossy()));
+        records_by_id.insert(id.clone(),GameRecord{
+            game_id:id.clone(),name,alt_name:entry.details,has_custom_name:cfg.custom_names.contains_key(id),
+            steam_app_id:None,shortcut_app_id:shortcut.map(|s|s.app_id),install_dir:None,proton_prefix:None,
+            is_favorite:favorites.contains(id),is_hidden:hidden.contains(id),source:SaveSourceKind::Emulator,
+            save_path:dest.map(|p|p.to_string_lossy().into_owned()),manual_path:manual.map(|p|p.to_string_lossy().into_owned()),
+            candidate_paths:entry.candidates.into_iter().map(|p|p.to_string_lossy().into_owned()).collect(),
+            cover_path:crate::covers::find_cached_cover(paths,id).map(|p|p.to_string_lossy().into_owned()),
+            local,remote,planned_direction,backup:get_backup_info(paths,id)?,
+        });
+    }
     for (gid, remote) in remote_games {
         if records_by_id.contains_key(gid) {
             continue;

@@ -140,6 +140,7 @@ impl AppPaths {
         let mut cfg = self.load_config()?;
         self.validate_save_path(save_path)?;
         crate::eden::validate_title_folder(game_id,save_path)?;
+        crate::emulators::validate(self,game_id,save_path)?;
         let normalized = save_path.to_string_lossy().to_string();
         if let Some(custom) = cfg.custom_games.iter_mut().find(|c| c.game_id == game_id) {
             custom.save_path = normalized;

@@ -3,6 +3,7 @@ import { callable } from "@decky/api";
 export type SyncDirection = "up_to_date" | "upload" | "download" | "no_save_found" | "conflict" | "unverified";
 export type SyncMode = "auto" | "force_upload" | "force_download";
 export type SaveSourceKind =
+  | "emulator"
   | "eden"
   | "steam_auto"
   | "steam_heuristic"
