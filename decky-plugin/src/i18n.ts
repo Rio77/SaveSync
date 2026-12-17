@@ -160,7 +160,7 @@ function buildStrings(isEs: boolean) {
     hiddenGamesTitle: isEs ? "Juegos ocultos" : "Hidden Games",
     unhideGameBtn: isEs ? "Mostrar" : "Unhide",
     noHiddenGames: isEs ? "No hay juegos ocultos." : "No hidden games.",
-    refreshCoverBtn: isEs ? "Actualizar portada" : "Refresh Cover",
+    refreshCoverBtn: isEs ? "Cambiar portada" : "Change cover",
     toastCoverUpdated: isEs ? "Portada actualizada" : "Cover updated",
     toastCoverMissing: isEs ? "No se encontró portada" : "Cover not found",
     cloudOtherUsed: isEs ? "Otros archivos OneDrive" : "Other OneDrive files",

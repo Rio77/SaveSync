@@ -11,3 +11,5 @@ pub mod steam;
 pub mod sync;
 pub mod automatic;
 pub mod activity;
+
+pub mod eden;

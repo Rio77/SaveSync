@@ -399,7 +399,7 @@ class Plugin:
             return None
         try:
             size = p.stat().st_size
-            if size <= 0 or size > 2 * 1024 * 1024:
+            if size <= 0 or size > 4 * 1024 * 1024:
                 return None
             with p.open("rb") as stream:
                 raw = stream.read(2 * 1024 * 1024 + 1)
@@ -538,6 +538,17 @@ class Plugin:
             timeout=20,
             lock_kind="cfg",
         )
+
+    async def cover_options(self, query: str):
+        paths = await asyncio.to_thread(self._run_core, "cover-options", "--query", query[:240], timeout=75)
+        return [p for p in paths if isinstance(p, str)]
+
+    async def choose_cover(self, game_id: str, path: str):
+        file = Path(path).resolve(strict=True)
+        if not file.is_relative_to(Path.home()) and not file.is_relative_to("/run/media"):
+            raise ValueError("Choose an image in Home or on the SD card")
+        res = await asyncio.to_thread(self._run_core, "choose-cover", "--game", game_id, "--path", str(file))
+        return self._cover_to_data_url(res["cover_path"])
 
     async def refresh_cover(self, game_id: str) -> dict[str, Any]:
         def _work() -> dict[str, Any]:

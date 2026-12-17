@@ -70,3 +70,15 @@ En Steam Deck, si falta la ruta de partida, el selector se abre en `steamapps/co
 - Los tokens OAuth viven únicamente en almacenamiento local por dispositivo (`~/.config/SaveSync/rclone/` con permisos `0o700`/`0o600` en Linux, `%LOCALAPPDATA%\SaveSync\rclone\` en Windows) y jamás se suben en respaldos de configuración.
 - Se rechazan symlinks, junction points y secuencias path traversal (`..`) al escanear y extraer archivos, usando staging temporal y reemplazo atómico.
 - Todos los subprocesos (`rclone`, `savesync-core`) se ejecutan con listas explícitas de argumentos (`shell=False`).
+
+## Eden en Windows y Steam Deck (prueba 1.6)
+
+1. Abrí el juego en Eden, guardá una vez y cerrá el emulador. En SaveSync pulsá **Actualizar** y elegí **Eden**.
+2. Comprobá el título y su carpeta. Si hay varias cuentas, elegí la carpeta del juego en la cuenta correcta. La última parte de la ruta debe coincidir con los 16 caracteres del identificador del juego.
+3. Subí la partida desde el equipo de origen. En el otro equipo, cerrá Eden y actualizá SaveSync antes de descargar. Cada equipo puede usar un perfil diferente.
+
+SaveSync busca la NAND local y lee los identificadores de partidas y de la caché de Eden. Si no conoce el nombre, muestra el identificador. Podés cambiar el nombre sin perder la asociación. Se sincroniza la carpeta de ese título, salvo que selecciones archivos concretos. No incluye la configuración general, ROM, claves ni otras partidas.
+
+Mientras Eden esté abierto se bloquean las transferencias de sus juegos. La sincronización al cerrar requiere que SaveSync detecte el proceso en Windows o que Steam notifique el cierre del acceso directo asociado en Deck. Si no ocurre, usá **Actualizar**. Las instalaciones portátiles fuera de las rutas estándar pueden requerir asignación manual.
+
+Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).

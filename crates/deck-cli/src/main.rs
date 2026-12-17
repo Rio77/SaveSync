@@ -403,6 +403,16 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
             paths.set_hidden(&game_id, hidden)?;
             Ok(serde_json::json!({ "ok": true, "hidden": hidden }))
         }
+        "cover-options" => {
+            let query=require_flag(args,"--query")?;
+            Ok(serde_json::to_value(savesync_core::covers::options(&paths,&query,None))?)
+        }
+        "choose-cover" => {
+            let id=require_flag(args,"--game")?;
+            let file=PathBuf::from(require_flag(args,"--path")?);
+            let selected=savesync_core::covers::choose(&paths,&id,&file)?;
+            Ok(serde_json::json!({"cover_path":selected}))
+        }
         "refresh-cover" => {
             let game_id = require_flag(args, "--game")?;
             validate_game_id(&game_id)?;

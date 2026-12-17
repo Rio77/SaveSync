@@ -17,7 +17,7 @@ pub fn find_cached_cover(paths: &AppPaths, game_id: &str) -> Option<PathBuf> {
     if validate_game_id(game_id).is_err() {
         return None;
     }
-    for ext in ["jpg", "png", "webp"] {
+    for ext in ["chosen.jpg","chosen.png","chosen.webp","jpg", "png", "webp"] {
         let p = paths.covers_dir.join(format!("{game_id}.{ext}"));
         if is_valid_image_file(&p) {
             return Some(p);
@@ -171,6 +171,9 @@ pub fn ensure_cover_cached(
     ) {
         return Some(local);
     }
+    if crate::eden::is_game(&game.game_id) && game.name.starts_with("Eden · ") {
+        return None;
+    }
     if !force && negative_cache_fresh(paths, &game.game_id) {
         return None;
     }
@@ -229,7 +232,7 @@ fn fetch_online_cover(
         .into_iter()
         .flatten()
     {
-        let q = clean_cover_query(raw);
+        let q = clean_cover_query(&raw.replace(['™','®'],""));
         if q.len() >= 2 && !queries.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&q)) {
             queries.push(q);
         }
@@ -273,6 +276,14 @@ fn download_and_cache(
     game_id: &str,
     url: &str,
 ) -> Option<PathBuf> {
+    let bytes=fetch_image(client,url)?;
+    let ext=detect_image_ext(&bytes)?;
+    let out=paths.covers_dir.join(format!("{game_id}.{ext}"));
+    write_atomic(&out,&bytes).ok()?;
+    let _=remove_if_exists(&paths.covers_dir.join(format!("{game_id}.miss")));
+    Some(out)
+}
+fn fetch_image(client:&Client,url:&str)->Option<Vec<u8>>{
     let url = reqwest::Url::parse(url).ok()?;
     let host = url.domain()?;
     if url.scheme() != "https" || url.port().is_some()
@@ -289,11 +300,47 @@ fn download_and_cache(
     if bytes.is_empty() || bytes.len() > MAX_COVER_BYTES {
         return None;
     }
-    let ext = detect_image_ext(&bytes)?;
-    let out = paths.covers_dir.join(format!("{game_id}.{ext}"));
-    write_atomic(&out, &bytes).ok()?;
-    let _ = remove_if_exists(&paths.covers_dir.join(format!("{game_id}.miss")));
-    Some(out)
+    detect_image_ext(&bytes)?;
+    Some(bytes)
+}
+
+pub fn choose(paths:&AppPaths,id:&str,source:&std::path::Path)->io::Result<PathBuf>{
+    validate_game_id(id)?;
+    if !is_valid_image_file(source){return Err(io::Error::other("PNG, JPEG, WebP · 4 MiB max"))}
+    let mut bytes=Vec::new();
+    fs::File::open(source)?.take(MAX_COVER_BYTES as u64+1).read_to_end(&mut bytes)?;
+    if bytes.len()>MAX_COVER_BYTES{return Err(io::Error::other("4 MiB max"))}
+    let ext=detect_image_ext(&bytes).ok_or_else(||io::Error::other("Invalid image"))?;
+    let dest=paths.covers_dir.join(format!("{id}.chosen.{ext}"));
+    write_atomic(&dest,&bytes)?;
+    for old in ["jpg","png","webp"]{
+        if old!=ext{let _=remove_if_exists(&paths.covers_dir.join(format!("{id}.chosen.{old}")));}
+    }
+    Ok(dest)
+}
+
+pub fn options(paths:&AppPaths,query:&str,appid:Option<u32>)->Vec<PathBuf>{
+ let Ok(client)=build_http_client() else{return vec![]};
+ let query=percent_encode(&query.replace(['™','®'],""));
+ let mut urls=Vec::new();
+ let steam=|id:u64|format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg");
+ if let Some(id)=appid{urls.push(steam(id.into()));}
+ let get=|url:String|client.get(url).send().ok().and_then(read_cover_response);
+ if let Some(data)=get(format!("https://lutris.net/api/games?search={query}")).and_then(|b|serde_json::from_slice::<LutrisResp>(&b).ok()){
+ urls.extend(data.results.into_iter().filter_map(|i|i.coverart).take(5));
+ }
+ if let Some(data)=get(format!("https://store.steampowered.com/api/storesearch/?term={query}&l=english&cc=US")).and_then(|b|serde_json::from_slice::<SteamSearchResp>(&b).ok()){
+ urls.extend(data.items.into_iter().take(5).map(|i|steam(i.id as u64)));
+ }
+ let mut seen=std::collections::HashSet::new();
+ urls.into_iter().filter(|url|seen.insert(url.clone())).filter_map(|url|{
+ let bytes=fetch_image(&client,&url)?;
+ let ext=detect_image_ext(&bytes)?;
+ use sha2::Digest;
+ let file=paths.covers_dir.join(format!("preview-{:x}.{ext}",sha2::Sha256::digest(&bytes)));
+ write_atomic(&file,&bytes).ok()?;
+ Some(file)
+ }).collect()
 }
 
 fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {

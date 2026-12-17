@@ -70,3 +70,15 @@ On Steam Deck, if a save path is missing, the folder picker opens at the game's 
 - OAuth tokens are stored exclusively locally per device (`~/.config/SaveSync/rclone/` on Linux with `0o700`/`0o600`, `%LOCALAPPDATA%\SaveSync\rclone\` on Windows) and are never uploaded in config backups.
 - Path traversal (`..`) and symlinks/reparse points are rejected during both archive scanning and extraction, with staging + atomic rename swaps on restore.
 - All external processes (`rclone`, `savesync-core`) execute directly with explicit argument arrays (`shell=False`).
+
+## Eden on Windows and Steam Deck (1.6 preview)
+
+1. Save once in Eden, exit the emulator, then choose **Refresh** and **Eden** in SaveSync.
+2. Check the title and folder. If multiple accounts are detected, choose the title folder under the intended account. Its final component must match the 16-character title ID.
+3. Upload on the source machine. On the other device, close Eden and refresh before downloading. The two devices can use different local profiles.
+
+SaveSync checks local NAND saves and Eden's title cache. Unknown names appear as IDs and can be renamed without affecting pairing. Only the title folder or your selected files are transferred. General settings, ROMs, keys and other games are excluded.
+
+Transfers are blocked while Eden is detected running. Sync on exit depends on detecting Eden on Windows or receiving a matching Steam shortcut exit event on Deck. Otherwise use **Refresh**. Portable installations outside standard locations may need manual setup.
+
+Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).

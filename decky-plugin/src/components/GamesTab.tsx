@@ -1,3 +1,4 @@
+import {CoverPicker} from "./CoverPicker";
 import {useProgress,label} from "../activity";
 import {exclusion} from "../automatic";
 import React, { useMemo, useState } from "react";
@@ -62,7 +63,7 @@ interface Props {
   onToggleFavorite: (gameId: string) => Promise<void>;
   onSetHidden: (gameId: string, hidden: boolean) => Promise<void>;
   onRenameGame: (gameId: string, newName: string, refreshCover: boolean) => Promise<void>;
-  onRefreshCover: (gameId: string) => Promise<void>;
+  onRefreshCover: (gameId: string,image:string) => Promise<void>;
 }
 
 function normTitle(raw: string): string {
@@ -97,7 +98,7 @@ export const GamesTab: React.FC<Props> = ({
 }) => {
   const { isEs, T } = useI18n();
   const progress=useProgress();
-  const [filterMode, setFilterMode] = useState<"all" | "pending" | "nopath">("all");
+  const [filterMode, setFilterMode] = useState<"all" | "pending" | "nopath" | "eden">("all");
   const [sortMode, setSortMode] = useState<"smart" | "az" | "recent">("smart");
 
   const nonHidden = useMemo(() => games.filter((g) => !g.is_hidden), [games]);
@@ -121,6 +122,7 @@ export const GamesTab: React.FC<Props> = ({
 
   const visibleGames = useMemo(() => {
     let list = nonHidden.filter((g) => {
+      if (filterMode === "eden") return g.game_id.startsWith("eden_");
       if (filterMode === "pending") {
         return g.planned_direction === "upload" || g.planned_direction === "download";
       }
@@ -162,7 +164,7 @@ export const GamesTab: React.FC<Props> = ({
     try {
       const res = await openFilePicker(
         FileSelectionType.FOLDER,
-        game.save_path || game.proton_prefix || "/home/deck",
+        game.save_path || game.proton_prefix || (game.game_id.startsWith("eden_") && game.candidate_paths?.[0]?.split("/").slice(0,-2).join("/")) || "/home/deck",
         false,
         true
       );
@@ -342,7 +344,7 @@ export const GamesTab: React.FC<Props> = ({
         id: "cover",
         label: T.refreshCoverBtn,
         icon: <FaImage size={11} color="#93c5fd" />,
-        onSelect: () => void onRefreshCover(game.game_id),
+        onSelect: () => {showModal(<CoverPicker id={game.game_id} name={game.name} save={image=>onRefreshCover(game.game_id,image)} />);},
       },
       {
         id: "set-folder",
@@ -587,6 +589,7 @@ export const GamesTab: React.FC<Props> = ({
           {([
             { id: "all" as const, label: `${T.filterAll} (${nonHidden.length})` },
             { id: "pending" as const, label: `${T.filterPending} (${pendingCount})` },
+            ...(nonHidden.some(g => g.game_id.startsWith("eden_")) ? [{id:"eden" as const,label:"Eden"}] : []),
             { id: "nopath" as const, label: `${T.filterNoPath} (${noPathCount})` },
           ]).map((f) => (
             <Focusable
@@ -728,7 +731,7 @@ export const GamesTab: React.FC<Props> = ({
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {game.name}
+                      {game.game_id.startsWith("eden_") && !game.name.startsWith("Eden · ") ? "Eden · " : ""}{game.name}
                     </span>
                   </div>
 

@@ -222,6 +222,10 @@ pub fn sync_guarded<B: CloudBackend>(
     mode: SyncMode,
     guard: impl Fn() -> io::Result<()>,
 ) -> io::Result<SyncOutcome> {
+    let guard = || {
+        guard()?;
+        crate::eden::check(&record.game_id, Path::new(record.save_path.as_deref().unwrap_or_default()))
+    };
     guard()?;
     let _lock = lock_game(paths, &record.game_id)?;
     let save_path_str = record.save_path.as_deref().ok_or_else(|| {
@@ -413,6 +417,7 @@ pub fn restore_game_backup(paths: &AppPaths, record: &GameRecord) -> io::Result<
         )
     })?;
     let save_dir = PathBuf::from(save_path_str);
+    crate::eden::check(&record.game_id, &save_dir)?;
     let state = history(paths, &record.game_id, &save_dir, record.remote.as_ref())?;
     let backup = restore_selected(paths, &record.game_id, &save_dir, state.selected.as_ref())?;
     let new_local = scan_selected(&save_dir, state.selected.as_ref())?;

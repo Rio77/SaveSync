@@ -987,6 +987,35 @@ fn discover_scoped(
         );
     }
 
+    for title in crate::eden::discover(paths) {
+        let id = &title.id;
+        let remote = remote_games.get(id).cloned();
+        let manual = cfg.manual_paths.get(id).cloned();
+        if records_by_id.contains_key(id) || (title.candidates.is_empty() && remote.is_none() && manual.is_none()) {
+            continue;
+        }
+        let destination = manual.as_ref().map(PathBuf::from).or(title.destination)
+            .filter(|p| paths.validate_save_path(p).is_ok());
+        let (local, planned_direction) = inspect(paths, id, destination.as_deref(), remote.as_ref());
+        let label = title.name.or_else(|| remote.as_ref().map(|r| r.game_name.clone()))
+            .unwrap_or_else(|| format!("Eden · {}", &id[5..]));
+        let (name, alt_name, has_custom_name) = resolve_display_name(&cfg, id, label, None);
+        let shortcut = steam.shortcuts.iter().find(|s| {
+            s.name.eq_ignore_ascii_case(&name) && crate::eden::executable(&s.exe.file_name().unwrap_or_default().to_string_lossy())
+        }).or_else(|| steam.shortcuts.iter().find(|s| s.name.eq_ignore_ascii_case("eden")));
+        records_by_id.insert(id.clone(), GameRecord {
+            game_id: id.clone(), name, alt_name, has_custom_name,
+            is_favorite: favorites.contains(id), is_hidden: hidden.contains(id),
+            source: if manual.is_some() { SaveSourceKind::ManualOverride } else { SaveSourceKind::Eden },
+            save_path: destination.map(|p| p.to_string_lossy().into_owned()), manual_path: manual,
+            candidate_paths: title.candidates.into_iter().map(|p|p.to_string_lossy().into_owned()).collect(),
+            cover_path: resolve_local_cover(paths, steam, id, None, None).map(|p|p.to_string_lossy().into_owned()),
+            steam_app_id: None, shortcut_app_id: shortcut.map(|s|s.app_id),
+            install_dir: None, proton_prefix: None, backup: get_backup_info(paths,id)?,
+            local, remote, planned_direction,
+        });
+    }
+
     for (gid, remote) in remote_games {
         if records_by_id.contains_key(gid) {
             continue;

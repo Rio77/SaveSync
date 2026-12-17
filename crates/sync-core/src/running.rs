@@ -81,6 +81,12 @@ pub fn detect_running_game_ids(
         .collect();
 
     for game in games {
+        if crate::eden::is_game(&game.game_id) {
+            if let Some(p) = procs.iter().find(|p| crate::eden::executable(&p.exe_name)) {
+                out.insert(game.game_id.clone(), p.exe_name.clone());
+            }
+            continue;
+        }
         if let Some(ref install_dir) = game.install_dir {
             let norm_dir = normalize_win_path(install_dir);
             if !norm_dir.is_empty() {

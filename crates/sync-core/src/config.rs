@@ -12,6 +12,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct AppPaths {
+    pub(crate) discover_emulators: bool,
     pub data_dir: PathBuf,
     pub backups_dir: PathBuf,
     pub locks_dir: PathBuf,
@@ -31,7 +32,9 @@ impl AppPaths {
         } else {
             default_data_dir()?
         };
-        Self::from_root(data_dir)
+        let mut paths = Self::from_root(data_dir)?;
+        paths.discover_emulators = true;
+        Ok(paths)
     }
 
     pub fn from_root(data_dir: PathBuf) -> io::Result<Self> {
@@ -59,6 +62,7 @@ impl AppPaths {
         ensure_private_dir(&covers_dir)?;
         ensure_private_dir(&staging_dir)?;
         Ok(Self {
+            discover_emulators: false,
             config_path,
             onedrive_id_path: data_dir.join("onedrive-id"),
             auth_url_path: data_dir.join("auth-url"),
@@ -135,6 +139,7 @@ impl AppPaths {
         validate_game_id(game_id)?;
         let mut cfg = self.load_config()?;
         self.validate_save_path(save_path)?;
+        crate::eden::validate_title_folder(game_id,save_path)?;
         let normalized = save_path.to_string_lossy().to_string();
         if let Some(custom) = cfg.custom_games.iter_mut().find(|c| c.game_id == game_id) {
             custom.save_path = normalized;

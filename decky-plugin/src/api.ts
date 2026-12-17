@@ -3,6 +3,7 @@ import { callable } from "@decky/api";
 export type SyncDirection = "up_to_date" | "upload" | "download" | "no_save_found" | "conflict" | "unverified";
 export type SyncMode = "auto" | "force_upload" | "force_download";
 export type SaveSourceKind =
+  | "eden"
   | "steam_auto"
   | "steam_heuristic"
   | "folder_auto"
@@ -210,3 +211,6 @@ export const syncFiles = callable<
   [gameId: string, path: string, save: boolean, files: string[] | null],
   { files?: string[]; selected?: string[] | null; error?: string }
 >("sync_files");
+
+export const coverOptions = callable<[query:string], string[]>("cover_options");
+export const chooseCover = callable<[id:string,path:string], string>("choose_cover");

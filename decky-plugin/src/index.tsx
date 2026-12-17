@@ -52,30 +52,9 @@ import { T, syncSteamLanguage, useI18n } from "./i18n";
 const SAVESYNC_QAM_TAB_ID = 0x535359;
 let sidebarTabRegistered = false;
 
-const SAVESYNC_CLOUD_PATH =
-  "M17.5 52h30.5c7.2 0 13-5.6 13-12.6 0-6.5-4.9-11.8-11.2-12.5C47.3 17.6 39.2 11 29.8 11c-10.1 0-18.3 7.6-19.3 17.4C5.2 29.8 2 34.4 2 40c0 6.6 5.4 12 12 12h3.5z";
-const SAVESYNC_ARROWS_PATH =
-  "M24.2 35.8a8.4 8.4 0 0 1 13.4-2.8l1.7-1.9 1.6 6.4-6.5-.8 1.5-1.7a5.6 5.6 0 0 0-9.1 1.9l-2.6-1.1zm15.6 3.4a8.4 8.4 0 0 1-13.4 2.8l-1.7 1.9-1.6-6.4 6.5.8-1.5 1.7a5.6 5.6 0 0 0 9.1-1.9l2.6 1.1z";
-
-const SaveSyncBrandIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0, display: "block" }}>
-    <defs>
-      <linearGradient id="ss-cloud" x1="32" y1="11" x2="32" y2="52" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#7DD3FC" />
-        <stop offset="50%" stopColor="#38BDF8" />
-        <stop offset="100%" stopColor="#0284C7" />
-      </linearGradient>
-    </defs>
-    <path d={SAVESYNC_CLOUD_PATH} fill="url(#ss-cloud)" />
-    <path d={SAVESYNC_ARROWS_PATH} fill="#FFFFFF" />
-  </svg>
-);
-
-const SaveSyncMonoIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0, display: "block" }}>
-    <path d={`${SAVESYNC_CLOUD_PATH} ${SAVESYNC_ARROWS_PATH}`} fill="currentColor" fillRule="evenodd" />
-  </svg>
-);
+import logo from "./logo";
+const SaveSyncBrandIcon: React.FC<{size?: number}> = ({size=22}) => <img src={logo} width={size} height={size} alt="SaveSync" />;
+const SaveSyncMonoIcon = SaveSyncBrandIcon;
 
 interface DeckyTabsHookLike {
   tabs?: Array<{ id: QuickAccessTab | number }>;
@@ -565,9 +544,9 @@ const Content: React.FC = () => {
               toaster.toast({ title: T.title, body: String(e) });
             }
           }}
-          onRefreshCover={async (gid) =>
+          onRefreshCover={async (gid,image) =>
             runAction(async () => {
-              const res = await refreshCover(gid);
+              const res = {cover_data_url:image};
               if (res?.cover_data_url) {
                 setCovers((prev) => ({ ...prev, [gid]: String(res.cover_data_url) }));
                 toaster.toast({ title: T.title, body: T.toastCoverUpdated });
@@ -738,7 +717,7 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.5.0",
+    version: "1.6.0-alpha.3",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {

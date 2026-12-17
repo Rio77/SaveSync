@@ -1,4 +1,3 @@
-use eframe::egui;
 use std::{
     ptr::{null, null_mut},
     sync::{
@@ -15,17 +14,7 @@ pub static SUSPENDED: AtomicBool = AtomicBool::new(false);
 pub static WATCH: AtomicBool = AtomicBool::new(false);
 pub static DIRTY: AtomicBool = AtomicBool::new(false);
 static OWNER: OnceLock<std::thread::Thread> = OnceLock::new();
-static CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
-
-pub fn attach(ctx: Option<egui::Context>) {
-    *CTX.lock().unwrap() = ctx;
-}
-
 fn wake() {
-    let ctx = CTX.lock().unwrap().clone();
-    if let Some(ctx) = ctx {
-        ctx.request_repaint();
-    }
     if let Some(thread) = OWNER.get() {
         thread.unpark();
     }
@@ -242,14 +231,10 @@ pub fn start() -> Tray {
     }
 }
 
-// Winit posts a deferred destroy message to the UI thread. Dispatch it before
-// parking that thread so Windows can release the window and graphics surfaces.
-pub fn finish_window() {
-    unsafe {
-        let mut msg: MSG = std::mem::zeroed();
-        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+pub fn detached() -> Tray {
+    Tray {
+        rx: mpsc::channel().1,
+        available: false,
+        hwnd: 0,
     }
 }
