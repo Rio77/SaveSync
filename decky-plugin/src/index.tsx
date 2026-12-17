@@ -1,3 +1,4 @@
+import {AutoPanel,start,automate,remember} from "./automatic";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { tabsHook, toaster } from "@decky/api";
 import { Focusable, GamepadButton, GamepadEvent, Navigation, QuickAccessTab, Router, definePlugin } from "@decky/ui";
@@ -9,6 +10,7 @@ import {
   GameRecord,
   SyncDirection,
   SyncMode,
+  SyncOutcome,
   UiSettings,
   addCustomGame,
   addGameRoot,
@@ -156,6 +158,7 @@ const Content: React.FC = () => {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [uiSettings, setUiSettings] = useState<UiSettings>({ sidebar_shortcut: false });
   const [games, setGames] = useState<GameRecord[]>([]);
+  useEffect(()=>{if(games.length)remember(games)},[games]);
   const [covers, setCovers] = useState<Record<string, string>>({});
   const [cloud, setCloud] = useState<CloudStorageInfo | null>(null);
   const [cloudConfigs, setCloudConfigs] = useState<CloudConfigOverview | null>(null);
@@ -199,7 +202,7 @@ const Content: React.FC = () => {
     }
   }, []);
 
-  const refresh = useCallback(async (fetchCloud = false) => {
+  const refresh = useCallback(async (fetchCloud = false, event?: "startup"|"refresh") => {
     setRefreshing(true);
     try {
       const [st, cfg, gList] = await Promise.all([
@@ -210,6 +213,8 @@ const Content: React.FC = () => {
       setAuth(st);
       setUiSettings(cfg);
       setGames(gList);
+      remember(gList);
+      if(event) void automate(event);
       const localItems = gList
         .filter((g) => Boolean(g.cover_path))
         .map((g) => ({ game_id: g.game_id, cover_path: String(g.cover_path) }));
@@ -250,7 +255,15 @@ const Content: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void refresh(false);
+    const listener=(e:Event)=>{
+      const out=(e as CustomEvent<SyncOutcome>).detail;
+      setGames(prev=>smartSortGames(prev.map(g=>g.game_id===out.game_id?{
+        ...g,local:out.local,remote:out.remote,backup:out.backup,planned_direction:out.next_direction
+      }:g)));
+    };
+    window.addEventListener("savesync-games",listener);
+    void refresh(false,"startup");
+    return ()=>window.removeEventListener("savesync-games",listener);
   }, [refresh]);
 
   useEffect(() => {
@@ -444,7 +457,7 @@ const Content: React.FC = () => {
           activeSyncId={activeSyncId}
           queuedIds={queuedIds}
           runningApp={runningApp}
-          onRefresh={() => void refresh(false)}
+          onRefresh={(manual) => void refresh(false,manual?"refresh":undefined)}
           onOpenAccount={() => setTab("account")}
           onSyncBatch={(list) => enqueueJobs(list.map((game) => ({ game, mode: "auto" })))}
           onSyncOne={(game, mode: SyncMode) => enqueueJobs([{ game, mode }])}
@@ -597,7 +610,7 @@ const Content: React.FC = () => {
           }}
         />
       ) : (
-        <AccountTab
+        <><AutoPanel/><AccountTab
           auth={auth}
           gameRoots={auth?.game_roots ?? []}
           hiddenGames={games.filter((g) => Boolean(g.is_hidden))}
@@ -709,13 +722,14 @@ const Content: React.FC = () => {
               setConfigBusy(false);
             }
           }}
-        />
+        /></>
       )}
     </Focusable>
   );
 };
 
 export default definePlugin(() => {
+  const stop=start();
   void syncSteamLanguage();
   void getUiSettings()
     .then((cfg) => syncSidebarShortcut(Boolean(cfg.sidebar_shortcut)))
@@ -723,10 +737,11 @@ export default definePlugin(() => {
 
   return {
     name: T.title,
-    version: "1.4.0",
+    version: "1.5.0",
     icon: <SaveSyncMonoIcon size={18} />,
     content: <Content />,
     onDismount() {
+      stop();
       syncSidebarShortcut(false);
     },
   };

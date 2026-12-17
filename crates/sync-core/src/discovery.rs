@@ -7,7 +7,6 @@ use crate::model::{
     SyncDirection, UserConfig,
 };
 use crate::steam::{steam_userdata_remote, SteamEnvironment};
-use crate::sync::inspect;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -658,9 +657,36 @@ pub fn discover_games(
     steam: &SteamEnvironment,
     remote_games: &BTreeMap<String, RemoteSaveManifest>,
 ) -> std::io::Result<Vec<GameRecord>> {
+    discover_scoped(paths,manifest,steam,remote_games,None)
+}
+
+pub fn background_games(paths:&AppPaths, manifest:&SaveManifest, steam:&SteamEnvironment,
+ drive:&crate::onedrive::OneDriveClient, compare:bool)->std::io::Result<Vec<GameRecord>>{
+    let prefs=crate::automatic::Preferences::load(paths)?;
+    if !prefs.enabled || !drive.connected(){return Ok(Vec::new())}
+    let remote=compare.then(||drive.list_remote_manifests().ok()).flatten();
+    let verified=remote.is_some();
+    discover_scoped(paths,manifest,steam,&remote.unwrap_or_default(),Some((&prefs,verified)))
+}
+
+fn discover_scoped(
+    paths: &AppPaths,
+    manifest: &SaveManifest,
+    steam: &SteamEnvironment,
+    remote_games: &BTreeMap<String, RemoteSaveManifest>,
+    filter: Option<(&crate::automatic::Preferences,bool)>,
+) -> std::io::Result<Vec<GameRecord>> {
     let cfg: UserConfig = paths.load_config()?;
     let favorites: BTreeSet<String> = cfg.favorites.iter().cloned().collect();
     let hidden: BTreeSet<String> = cfg.hidden_games.iter().cloned().collect();
+    let inspect = |paths:&AppPaths,id:&str,dir:Option<&Path>,remote:Option<&RemoteSaveManifest>| {
+        if let Some((prefs,compare))=filter{
+            if !compare||!prefs.accepts(id,favorites.contains(id),hidden.contains(id)){
+                return (None,SyncDirection::Unverified)
+            }
+        }
+        crate::sync::inspect(paths,id,dir,remote)
+    };
     let mut records_by_id: BTreeMap<String, GameRecord> = BTreeMap::new();
 
     for game in &steam.games {

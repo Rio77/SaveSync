@@ -16,6 +16,11 @@ def round_trip(core, root):
         return json.loads(output)
 
     assert run("status")["rclone_available"]
+    prefs = run("auto-settings")
+    assert not prefs["enabled"] and prefs["favorites"]
+    prefs.update(enabled=True, favorites=False)
+    run("auto-settings", "--save",payload=json.dumps(prefs).encode())
+    assert run("auto-settings") == prefs
     remote = root / "remote"
     remote.mkdir()
     ident = (data / "onedrive-id").read_text()
@@ -26,6 +31,22 @@ def round_trip(core, root):
     deck.mkdir()
     (pc / "slot.sav").write_bytes(b"PC")
     (deck / "slot.sav").write_bytes(b"old")
+    auto = ("sync", "--game", "steam_810", "--save-path", str(pc), "--automatic", "exit")
+    assert run(*auto)["direction"] == "upload"
+    def blocked():
+        proc = subprocess.run([str(core), *auto], env=env, capture_output=True)
+        assert proc.returncode and "paused" in json.loads(proc.stderr)["error"]
+    (data / "game.active").touch()
+    blocked()
+    (data / "game.active").unlink()
+    prefs["excluded"] = ["steam_810"]
+    run("auto-settings", "--save",payload=json.dumps(prefs).encode())
+    blocked()
+    assert run("sync", "--game", "steam_810", "--save-path", str(pc))["direction"] == "up_to_date"
+    prefs["excluded"] = []
+    run("auto-settings", "--save",payload=json.dumps(prefs).encode())
+    (pc / "slot.sav").write_bytes(b"local change")
+    assert run(*auto)["direction"] == "upload"
     for source, target, value in [(pc, deck, b"PC"), (deck, pc, b"Deck")]:
         (source / "slot.sav").write_bytes(value)
         for path, mode in [(source, "upload"), (target, "download")]:

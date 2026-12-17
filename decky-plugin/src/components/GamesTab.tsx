@@ -1,3 +1,4 @@
+import {exclusion} from "../automatic";
 import React, { useMemo, useState } from "react";
 import { FileSelectionType, openFilePicker, toaster } from "@decky/api";
 import {
@@ -45,7 +46,7 @@ interface Props {
   activeSyncId: string | null;
   queuedIds: string[];
   runningApp: { appid: string; name: string } | null;
-  onRefresh: () => void;
+  onRefresh: (manual?:boolean) => void;
   onOpenAccount: () => void;
   onSyncBatch: (games: GameRecord[]) => void;
   onSyncOne: (game: GameRecord, mode: SyncMode) => void;
@@ -254,6 +255,7 @@ export const GamesTab: React.FC<Props> = ({
     const hasSaveDir = Boolean(game.save_path);
     const thisSyncBusy = activeSyncId === game.game_id || queuedSet.has(game.game_id);
     const items: ActionMenuItem[] = [
+      {...exclusion(game,isEs),icon:<FaSync size={11}/>},
       {
         id: "files",
         label: isEs ? "Archivos a sincronizar…" : "Files to sync…",
@@ -501,11 +503,11 @@ export const GamesTab: React.FC<Props> = ({
               aria-disabled={refreshing}
               style={{ padding: "6px 0" }}
               onClick={() => {
-                if (!refreshing) onRefresh();
+                if (!refreshing) onRefresh(true);
               }}
               onOKButton={(e) => {
                 e.stopPropagation();
-                if (!refreshing) onRefresh();
+                if (!refreshing) onRefresh(true);
               }}
             >
               <FaSync size={10} className={refreshing ? "ss-spin" : undefined} />

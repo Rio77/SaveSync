@@ -17,6 +17,12 @@ On-demand cross-platform game save synchronizer written in Rust for **Steam Deck
 
 No central server, no account database, no background polling — your saves go directly from your devices to your own OneDrive.
 
+## Optional automatic sync
+
+In **Account**, enable automatic sync for favorites or all games. Exclude individual games from **···** without affecting manual sync. Choose startup, manual refresh and upload on recognized game exit independently. Both sides changed or different copies without history require manual review.
+
+On Windows, starting at sign-in, starting in the tray and closing to the tray are independent options. Leave SaveSync open or in the tray to detect exits. Deck exit detection depends on Steam notifications. Open SaveSync and check status before playing on a different device or suspending. Game launch does not wait for downloads. Preferences are device-local and automation is off by default.
+
 ## Key Features
 
 - **Content-based sync** compares SHA-256 hashes of local and cloud files against the last successful sync on this device. Each row shows which device uploaded the cloud copy and how long ago.

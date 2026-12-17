@@ -93,7 +93,7 @@ pub fn apply_archive_atomically(
     save_dir: &Path,
     archive_path: &Path,
 ) -> io::Result<Option<BackupInfo>> {
-    apply_checked_archive(paths, game_id, save_dir, archive_path, None, None)
+    apply_checked_archive(paths, game_id, save_dir, archive_path, None, None, || Ok(()))
 }
 
 pub(crate) fn apply_checked_archive(
@@ -103,6 +103,7 @@ pub(crate) fn apply_checked_archive(
     archive_path: &Path,
     expected: Option<&crate::model::RemoteSaveManifest>,
     selected: Option<&crate::snapshot::Selection>,
+    guard: impl Fn() -> io::Result<()>,
 ) -> io::Result<Option<BackupInfo>> {
     paths.validate_save_path(save_dir)?;
     validate_game_id(game_id)?;
@@ -158,6 +159,10 @@ pub(crate) fn apply_checked_archive(
         }
     };
 
+    if let Err(e)=guard(){
+        let _=fs::remove_dir_all(&incoming_dir);
+        return Err(e);
+    }
     let had_existing = save_dir.exists();
     if had_existing {
         if let Err(e) = fs::rename(save_dir, &old_dir) {
@@ -203,7 +208,7 @@ pub(crate) fn restore_selected(paths: &AppPaths, game_id: &str, save_dir: &Path,
     let staged_restore = bdir.join("restore.pending.tar.gz");
     let _ = fs::remove_file(&staged_restore);
     fs::copy(&latest_archive, &staged_restore)?;
-    let res = apply_checked_archive(paths, game_id, save_dir, &staged_restore, None, selected);
+    let res = apply_checked_archive(paths, game_id, save_dir, &staged_restore, None, selected, || Ok(()));
     let _ = fs::remove_file(&staged_restore);
     res
 }

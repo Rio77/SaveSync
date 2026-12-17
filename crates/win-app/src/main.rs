@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod tray;
+use savesync_core::automatic::Preferences;
 use eframe::egui::{self, Color32, RichText, Rounding, Stroke, Vec2};
 use savesync_core::backup::delete_backup;
 use savesync_core::config::AppPaths;
@@ -98,6 +100,7 @@ fn detect_lang() -> Lang {
 
 #[derive(Clone)]
 enum SyncJobKind {
+    Automatic(bool),
     Sync(SyncMode),
     Restore,
 }
@@ -189,6 +192,8 @@ struct ConfigRestoreConfirm {
 }
 
 struct SaveSyncApp {
+    auto:Preferences, tray:tray::Tray, paused:Arc<AtomicBool>, hidden:bool, quitting:bool,
+    pending_auto:bool, closed:HashMap<String,Instant>, automated:bool,
     lang: Lang,
     tab: Tab,
     filter: FilterMode,
@@ -241,7 +246,12 @@ impl SaveSyncApp {
         });
         let (tx, rx) = mpsc::channel();
         let manifest = Arc::new(SaveManifest::load_default());
+        let auto=AppPaths::discover().and_then(|p|Preferences::load(&p)).unwrap_or_default();
+        let tray=tray::start(cc);
+        let hidden=auto.minimized&&tray.available;
+        if hidden{cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));}
         let mut app = Self {
+            pending_auto:auto.enabled&&auto.startup,auto,tray,paused:Arc::new(AtomicBool::new(false)),hidden,quitting:false,closed:HashMap::new(),automated:false,
             lang: detect_lang(),
             tab: Tab::Games,
             filter: FilterMode::All,
@@ -324,6 +334,8 @@ impl SaveSyncApp {
             .tr("Escaneando juegos y OneDrive...", "Scanning games & OneDrive...")
             .to_owned();
         let tx = self.tx.clone();
+        let background=self.hidden;
+        let compare=self.pending_auto;
         let manifest = Arc::clone(&self.manifest);
         thread::spawn(move || {
             let res = (|| -> Result<WorkerEvent, String> {
@@ -343,7 +355,7 @@ impl SaveSyncApp {
                     hidden_games: paths.hidden_games().unwrap_or_default(),
                 };
                 let steam = SteamEnvironment::discover();
-                let games = scan_games(&paths, &manifest, &steam, &drive)
+                let games = if background{savesync_core::discovery::background_games(&paths,&manifest,&steam,&drive,compare)}else{scan_games(&paths, &manifest, &steam, &drive)}
                     .map_err(|e| e.to_string())?;
                 let cloud = if fetch_cloud && drive.connected() {
                     drive.cloud_storage_info().ok()
@@ -380,7 +392,7 @@ impl SaveSyncApp {
 
     fn guarded_enqueue_sync_job(&mut self, game: GameRecord, kind: SyncJobKind) {
         let overwrites_local = match &kind {
-            SyncJobKind::Restore | SyncJobKind::Sync(SyncMode::ForceDownload) => true,
+            SyncJobKind::Automatic(_) | SyncJobKind::Restore | SyncJobKind::Sync(SyncMode::ForceDownload) => true,
             SyncJobKind::Sync(SyncMode::Auto) => game.planned_direction == SyncDirection::Download,
             SyncJobKind::Sync(SyncMode::ForceUpload) => false,
         };
@@ -400,6 +412,55 @@ impl SaveSyncApp {
             }
         }
         self.enqueue_sync_job(game, kind);
+    }
+
+    fn save_preferences(&mut self,old:Preferences){
+        let result=AppPaths::discover().and_then(|paths|{
+            if self.auto.login!=old.login{tray::login(self.auto.login)?;}
+            self.auto.save(&paths)
+        });
+        if let Err(e)=result{
+            if self.auto.login!=old.login{let _=tray::login(old.login);}
+            self.status_line=e.to_string();self.auto=old;
+        }
+    }
+
+    fn auto_queue(&mut self,game:GameRecord,exit:bool){
+        if self.paused.load(Ordering::Relaxed)||!self.auto.eligible(&game)||self.running_games.contains_key(&game.game_id)||self.is_queued(&game.game_id)||self.active_sync_id.as_ref()==Some(&game.game_id){return}
+        if !exit&&!savesync_core::automatic::allowed(game.planned_direction,false){
+            if self.auto.notify&&game.remote.is_some()&&matches!(game.planned_direction,SyncDirection::Conflict|SyncDirection::Unverified){tray::notify(&format!("{} · {}",game.name,self.tr("Revisar ambas copias","Review both copies")));}
+            return
+        }
+        self.sync_queue.push_back(SyncJob{game,kind:SyncJobKind::Automatic(exit)});
+        self.start_next_sync_if_idle();
+    }
+
+    fn background(&mut self,ctx:&egui::Context){
+        use egui::ViewportCommand as V;
+        while let Ok(action)=self.tray.rx.try_recv(){
+            match action{
+                1=>{if self.hidden{self.hidden=false;self.trigger_refresh(false);}ctx.send_viewport_cmd(V::Visible(true));ctx.send_viewport_cmd(V::Minimized(false));ctx.send_viewport_cmd(V::Focus);}
+                2=>{if !self.refreshing{self.pending_auto=self.auto.enabled;self.trigger_refresh(false);}}
+                3=>{let paused=!self.paused.fetch_xor(true,Ordering::Relaxed);
+                    if paused{self.closed.clear();self.sync_queue.retain(|j|!matches!(j.kind,SyncJobKind::Automatic(_)));}
+                    tray::notify(if paused{self.tr("En pausa","Paused")}else{self.tr("Reanudado","Resumed")});}
+                4=>{self.quitting=true;ctx.send_viewport_cmd(V::Close);}
+                _=>{}
+            }
+        }
+        if self.tray.available&&self.auto.tray&&!self.quitting&&ctx.input(|i|i.viewport().close_requested()){
+            ctx.send_viewport_cmd(V::CancelClose);self.hidden=true;ctx.send_viewport_cmd(V::Visible(false));
+        }
+
+        let watch=self.auto.enabled&&self.auto.exit&&!self.paused.load(Ordering::Relaxed);
+        tray::WATCH.store(watch,Ordering::Relaxed);
+        if !watch{self.closed.clear();}
+        let ready:Vec<_>=self.closed.iter().filter(|(_,at)|at.elapsed()>=Duration::from_secs(5)).map(|(id,_)|id.clone()).collect();
+        for id in ready{
+            self.closed.remove(&id);
+            if let Some(game)=self.games.iter().find(|g|g.game_id==id).cloned(){self.auto_queue(game,true);}
+        }
+        if !self.closed.is_empty(){ctx.request_repaint_after(Duration::from_secs(1));}
     }
 
     fn trigger_scan_running(&mut self) {
@@ -505,8 +566,10 @@ impl SaveSyncApp {
         };
         let game_id = job.game.game_id.clone();
         self.active_sync_id = Some(game_id.clone());
+        self.automated=matches!(job.kind,SyncJobKind::Automatic(_));
+        let paused=self.paused.clone();
         self.status_line = match &job.kind {
-            SyncJobKind::Sync(_) => format!("{} {}...", self.tr("Sincronizando", "Syncing"), job.game.name),
+            SyncJobKind::Automatic(_) | SyncJobKind::Sync(_) => format!("{} {}...", self.tr("Sincronizando", "Syncing"), job.game.name),
             SyncJobKind::Restore => format!("{} {}...", self.tr("Restaurando", "Restoring"), job.game.name),
         };
         let tx = self.tx.clone();
@@ -514,6 +577,12 @@ impl SaveSyncApp {
             let res = (|| -> Result<SyncOutcome, String> {
                 let paths = AppPaths::discover().map_err(|e| e.to_string())?;
                 match job.kind {
+                    SyncJobKind::Automatic(exit)=>{
+                        let drive=OneDriveClient::new(&paths).map_err(|e|e.to_string())?;
+                        savesync_core::sync::unattended(&paths,&drive,&job.game,exit,||
+                            !tray::SUSPENDED.load(Ordering::Relaxed)&&!paused.load(Ordering::Relaxed)&&detect_running_games_now(std::slice::from_ref(&job.game)).is_empty()
+                        ).map_err(|e|e.to_string())
+                    }
                     SyncJobKind::Sync(mode) => {
                         let drive = OneDriveClient::new(&paths).map_err(|e| e.to_string())?;
                         let mut rec = job.game;
@@ -864,8 +933,11 @@ impl SaveSyncApp {
                             }
                         }
                     }
-                    need_covers_for = Some(games.clone());
+                    if !self.hidden{need_covers_for = Some(games.clone());}
                     self.games = games;
+                    if std::mem::take(&mut self.pending_auto)&&self.auth.as_ref().is_some_and(|a|a.connected){
+                        for game in self.games.clone(){self.auto_queue(game,false);}
+                    }
                     if cloud.is_some() {
                         self.cloud = cloud;
                     }
@@ -875,6 +947,16 @@ impl SaveSyncApp {
                 }
                 WorkerEvent::SyncJobDone { game_id, res } => {
                     self.active_sync_id = None;
+                    if self.automated&&self.auto.notify{
+                        match &res{
+                            Ok(o) if o.direction!=SyncDirection::UpToDate=>tray::notify(&format!("{} · {}",o.name,o.message)),
+                            Err(e) if e!="No save"&&e!="Unchanged"=>tray::notify(e),
+                            _=>{}
+                        }
+                    }
+                    if self.automated&&matches!(&res,Err(e) if e=="Unchanged"||e=="No save"){
+                        self.status_line.clear();self.start_next_sync_if_idle();continue;
+                    }
                     match res {
                         Ok(out) => {
                             if let Some(rec) = self.games.iter_mut().find(|g| g.game_id == game_id) {
@@ -944,6 +1026,12 @@ impl SaveSyncApp {
                 }
                 WorkerEvent::RunningGames(map) => {
                     self.proc_scan_in_flight = false;
+                    if self.auto.enabled&&self.auto.exit{
+                        for id in self.running_games.keys(){
+                            if !map.contains_key(id){self.closed.insert(id.clone(),Instant::now());}
+                        }
+                        self.closed.retain(|id,_|!map.contains_key(id));
+                    }
                     self.running_games = map;
                 }
                 WorkerEvent::CloudConfigsLoaded(res) => {
@@ -978,6 +1066,7 @@ impl SaveSyncApp {
                     }
                 }
                 WorkerEvent::Error(e) => {
+                    self.pending_auto=false;
                     self.refreshing = false;
                     self.status_line = e;
                 }
@@ -1065,10 +1154,14 @@ fn apply_modern_theme(ctx: &egui::Context) {
 
 impl eframe::App for SaveSyncApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.background(ctx);
         self.poll_worker();
+        let watch=tray::WATCH.load(Ordering::Relaxed);
+        let interval=Duration::from_secs(if self.hidden{15}else{3});
         if !self.games.is_empty()
             && !self.proc_scan_in_flight
-            && self.last_proc_scan.elapsed() >= Duration::from_secs(3)
+            && (!self.hidden||watch)
+            && (self.last_proc_scan.elapsed()>=interval||(watch&&self.last_proc_scan.elapsed()>=Duration::from_secs(1)&&tray::DIRTY.swap(false,Ordering::Relaxed)))
         {
             self.trigger_scan_running();
         }
@@ -1080,10 +1173,17 @@ impl eframe::App for SaveSyncApp {
             || !self.refreshing_cover_ids.is_empty()
         {
             ctx.request_repaint_after(Duration::from_millis(120));
-        } else if !self.games.is_empty() {
-            ctx.request_repaint_after(Duration::from_secs(3));
+        } else if self.proc_scan_in_flight {ctx.request_repaint_after(Duration::from_millis(250));
+        } else if !self.games.is_empty()&&(!self.hidden||watch) {
+            ctx.request_repaint_after(interval);
         }
 
+        // Winit suppresses scheduled redraws of a hidden Win32 window.
+        self.tray.schedule(if self.quitting{Some(60)}else if !self.hidden{None}
+            else if self.refreshing||self.proc_scan_in_flight||self.active_sync_id.is_some()||self.fetching_covers||self.config_busy||self.auth_cancel.is_some()||!self.refreshing_cover_ids.is_empty(){Some(350)}
+            else if !self.closed.is_empty(){Some(500)}
+            else if watch{Some(15000)}else{None});
+        if self.hidden{return;}
         apply_modern_theme(ctx);
 
         let connected = self.auth.as_ref().is_some_and(|a| a.connected);
@@ -1711,6 +1811,7 @@ impl SaveSyncApp {
                 .add_enabled(!self.refreshing, egui::Button::new(self.tr("↻ Actualizar", "↻ Refresh")))
                 .clicked()
             {
+                if !self.refreshing {self.pending_auto=self.auto.enabled&&self.auto.refresh;}
                 self.trigger_refresh(false);
             }
             if ui.button(self.tr("+ Añadir juego", "+ Add Game")).clicked() {
@@ -1911,6 +2012,12 @@ impl SaveSyncApp {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.menu_button("•••", |ui| {
                                 let this_busy = is_syncing || is_queued;
+                                let mut excluded=self.auto.excluded.contains(&rec.game_id);
+                                if ui.checkbox(&mut excluded,self.tr("Excluir de sincronización automática","Exclude from auto-sync")).changed(){
+                                    let old=self.auto.clone();
+                                    if excluded{self.auto.excluded.insert(rec.game_id.clone());}else{self.auto.excluded.remove(&rec.game_id);}
+                                    self.save_preferences(old);
+                                }
                                 if ui
                                     .add_enabled(
                                         !this_busy && connected && rec.local.is_some(),
@@ -2227,6 +2334,26 @@ impl SaveSyncApp {
             return;
         };
         egui::ScrollArea::vertical().show(ui, |ui| {
+        let old=self.auto.clone();
+        let es=self.es();
+        ui.heading(if es{"Sincronización automática"}else{"Automatic sync"});
+        macro_rules! setting {($ui:ident,$field:ident,$es:expr,$en:expr)=>{$ui.checkbox(&mut self.auto.$field,if es{$es}else{$en});}}
+        setting!(ui,enabled,"Activar sincronización automática","Enable automatic sync");
+        ui.add_enabled_ui(self.auto.enabled,|ui|{
+            ui.horizontal(|ui|{
+                ui.radio_value(&mut self.auto.favorites,true,if es{"Solo favoritos"}else{"Favorites only"});
+                ui.radio_value(&mut self.auto.favorites,false,if es{"Todos"}else{"All games"});
+            });
+            setting!(ui,startup,"Al abrir SaveSync","When SaveSync starts");
+            setting!(ui,refresh,"Al pulsar Actualizar","On manual refresh");
+            setting!(ui,exit,"Subir al cerrar un juego","Upload on game exit");
+            setting!(ui,notify,"Mostrar notificaciones","Show notifications");
+        });
+        setting!(ui,login,"Iniciar con Windows","Start with Windows");
+        setting!(ui,minimized,"Iniciar en la bandeja","Start in system tray");
+        setting!(ui,tray,"Minimizar a la bandeja al cerrar","Close to system tray");
+        if self.auto!=old{self.save_preferences(old);}
+        ui.separator();
         ui.label(RichText::new(self.tr("Cuenta Microsoft OneDrive", "Microsoft OneDrive Account")).size(16.0).strong());
         ui.add_space(8.0);
         ui.label(format!("{}: {}", self.tr("Nombre del equipo", "Device name"), auth.device_name));
@@ -2429,6 +2556,7 @@ impl SaveSyncApp {
 }
 
 fn main() -> eframe::Result<()> {
+    if !tray::single(){return Ok(())}
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([920.0, 640.0]);
     if let Some(icon) = load_window_icon() {
         viewport = viewport.with_icon(Arc::new(icon));

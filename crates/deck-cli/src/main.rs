@@ -105,10 +105,21 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                 message: "Cleared auth state".to_owned(),
             })?)
         }
+        "auto-settings" => {
+            use savesync_core::automatic::Preferences;
+            if args.iter().any(|a|a=="--save"){
+                let prefs:Preferences=serde_json::from_reader(io::stdin().lock())?;
+                prefs.save(&paths)?;
+            }
+            Ok(serde_json::to_value(Preferences::load(&paths)?)?)
+        }
         "scan" => {
             let manifest = SaveManifest::load_default();
             let steam = SteamEnvironment::discover();
-            let games = savesync_core::discovery::scan_games(&paths,&manifest,&steam,&drive)?;
+            let games = match flag_val(args,"--background"){
+                Some(flag)=>savesync_core::discovery::background_games(&paths,&manifest,&steam,&drive,flag=="compare")?,
+                None=>savesync_core::discovery::scan_games(&paths,&manifest,&steam,&drive)?,
+            };
             Ok(serde_json::to_value(games)?)
         }
         "files" | "set-files" => {
@@ -134,7 +145,7 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                 _ => SyncMode::Auto,
             };
             let rec = if let Some(sp) = flag_val(args, "--save-path").filter(|s| !s.trim().is_empty()) {
-                let remote = drive.get_remote_manifest(&game_id)?;
+                let remote = if flag_val(args,"--automatic").is_some(){None}else{drive.get_remote_manifest(&game_id)?};
                 let name = flag_val(args, "--name")
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| remote.as_ref().map(|r| r.game_name.clone()))
@@ -174,7 +185,10 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                     .find(|g| g.game_id == game_id)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Game not found"))?
             };
-            let outcome = sync_single_game(&paths, &drive, &rec, mode)?;
+            let outcome = if let Some(event)=flag_val(args,"--automatic"){
+                let blocked=paths.data_dir.join("game.active");
+                savesync_core::sync::unattended(&paths,&drive,&rec,event=="exit",||matches!(blocked.try_exists(),Ok(false)))?
+            } else { sync_single_game(&paths, &drive, &rec, mode)? };
             Ok(serde_json::to_value(outcome)?)
         }
         "sync-all" => {

@@ -213,6 +213,30 @@ class Plugin:
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             return {"error": str(error)}
 
+    async def background_games(self, compare: bool):
+        return await asyncio.to_thread(self._run_core, "scan", "--background",
+                                       "compare" if compare else "index", timeout=90, lock_kind="sync")
+
+    async def auto_settings(self, prefs=None):
+        args = ["auto-settings"]
+        if prefs is not None:
+            args.append("--save")
+        return await asyncio.to_thread(self._run_core, *args, lock_kind="cfg",
+                                       payload=json.dumps(prefs) if prefs is not None else None)
+
+    async def game_active(self, active: bool):
+        marker = Path(self._core_env()["SAVESYNC_DATA_DIR"]) / "game.active"
+        if active:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+        return True
+
+    async def automatic_game(self, gid, path, name, event, expected):
+        return await self._run_save_job(["sync", "--game", gid, "--save-path", path,
+                                         "--name", name, "--automatic", event, "--expected", expected], 180)
+
     async def sync_game(
         self,
         game_id: str,

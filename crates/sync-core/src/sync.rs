@@ -212,6 +212,17 @@ pub fn sync_single_game<B: CloudBackend>(
     record: &GameRecord,
     mode: SyncMode,
 ) -> io::Result<SyncOutcome> {
+    sync_guarded(paths, backend, record, mode, || Ok(()))
+}
+
+pub fn sync_guarded<B: CloudBackend>(
+    paths: &AppPaths,
+    backend: &B,
+    record: &GameRecord,
+    mode: SyncMode,
+    guard: impl Fn() -> io::Result<()>,
+) -> io::Result<SyncOutcome> {
+    guard()?;
     let _lock = lock_game(paths, &record.game_id)?;
     let save_path_str = record.save_path.as_deref().ok_or_else(|| {
         io::Error::new(
@@ -301,8 +312,9 @@ pub fn sync_single_game<B: CloudBackend>(
                 device_name: paths.device_name(),
                 selected_files: state.selected.clone(),
             };
-            let up_res =
-                backend.upload_snapshot(&record.game_id, &staged_archive, &remote_manifest);
+            let up_res = guard().and_then(|_| {
+                backend.upload_snapshot(&record.game_id, &staged_archive, &remote_manifest)
+            });
             let _ = fs::remove_file(&staged_archive);
             up_res?;
 
@@ -345,14 +357,17 @@ pub fn sync_single_game<B: CloudBackend>(
                 }
                 (a, b) => a.or(b),
             };
-            let backup_res = apply_checked_archive(
-                paths,
-                &record.game_id,
-                &save_dir,
-                &staged_archive,
-                record.remote.as_ref(),
-                filter,
-            );
+            let backup_res = guard().and_then(|_| {
+                apply_checked_archive(
+                    paths,
+                    &record.game_id,
+                    &save_dir,
+                    &staged_archive,
+                    record.remote.as_ref(),
+                    filter,
+                    &guard,
+                )
+            });
             let _ = fs::remove_file(&staged_archive);
             let backup = backup_res?;
             if state.selected.is_none() {
@@ -453,4 +468,56 @@ pub fn sync_all_games<B: CloudBackend>(
     }
 
     report
+}
+
+pub fn unattended(
+    paths: &AppPaths,
+    drive: &OneDriveClient,
+    game: &GameRecord,
+    exit: bool,
+    idle: impl Fn() -> bool,
+) -> io::Result<SyncOutcome> {
+    let guard = || {
+        let prefs = crate::automatic::Preferences::load(paths)?;
+        let cfg = paths.load_config()?;
+        if !drive.connected()
+            || !prefs.accepts(
+                &game.game_id,
+                cfg.favorites.contains(&game.game_id),
+                cfg.hidden_games.contains(&game.game_id),
+            )
+            || (exit && !prefs.exit)
+            || !idle()
+        {
+            return Err(io::Error::other("Auto-sync paused or game active"));
+        }
+        Ok(())
+    };
+    guard()?;
+    let mut rec = game.clone();
+    if exit {
+        let dir = Path::new(
+            game.save_path
+                .as_ref()
+                .ok_or_else(|| io::Error::other("Missing path"))?,
+        );
+        paths.validate_save_path(dir)?;
+        let state = history(paths, &game.game_id, dir, None)?;
+        let before = scan_selected(dir, state.selected.as_ref())?
+            .ok_or_else(|| io::Error::other("No save"))?;
+        if state
+            .baseline
+            .as_ref()
+            .is_some_and(|(hash, _)| hash == &before.content_sha256)
+        {
+            return Err(io::Error::other("Unchanged"));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if scan_selected(dir, state.selected.as_ref())?.as_ref() != Some(&before) {
+            return Err(io::Error::other("Files still changing"));
+        }
+        rec.planned_direction = SyncDirection::Upload;
+    }
+    rec.remote = drive.get_remote_manifest(&game.game_id)?;
+    sync_guarded(paths, drive, &rec, SyncMode::Auto, guard)
 }

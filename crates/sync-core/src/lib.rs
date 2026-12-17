@@ -9,3 +9,4 @@ pub mod running;
 pub mod snapshot;
 pub mod steam;
 pub mod sync;
+pub mod automatic;

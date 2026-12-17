@@ -17,6 +17,12 @@ Sincronizador multiplataforma bajo demanda de partidas guardadas escrito en Rust
 
 Sin servidores intermedios ni recopilación de datos: tus partidas viajan directamente entre tus equipos y tu propio OneDrive.
 
+## Sincronización automática opcional
+
+En **Cuenta** activá la sincronización automática para favoritos o todos los juegos. Podés excluir títulos desde **···** sin perder la sincronización manual. Elegí si querés comparar al iniciar, al pulsar Actualizar o subir al cerrar un juego reconocido. Los cambios en ambos equipos y las copias distintas sin historial requieren revisión manual.
+
+En Windows podés iniciar con tu sesión, iniciar en la bandeja o minimizar al cerrar. Para detectar cierres dejá SaveSync abierto o en la bandeja. En Deck, la detección requiere que Steam informe del cierre del juego. Abrí SaveSync y comprobá el estado antes de jugar en otro dispositivo y antes de suspender. El inicio del juego no espera una descarga. Las opciones son locales y la automatización viene apagada.
+
 ## Funciones principales
 
 - **Sincronización por contenido**. SaveSync compara los hashes SHA-256 de la copia local y la nube con la última sincronización en este equipo. La lista muestra el equipo de origen y cuánto tiempo pasó desde la subida.
