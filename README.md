@@ -19,6 +19,21 @@ No central server, no account database, no background polling — your saves go 
 
 Decky shows preparation, upload, download and verification in the header and game row. Open **Account → Recent activity** on either device to view the last 100 local operations. Checks without changes stay silent.
 
+<p align="center">
+  <a href="docs/screenshots/windows.png"><img src="docs/screenshots/windows.png" width="64%" alt="Windows library and save status"></a>
+  <a href="docs/screenshots/games.svg"><img src="docs/screenshots/games.svg" width="22%" alt="Steam Deck games and pending uploads"></a>
+</p>
+
+<details>
+  <summary>More on Steam Deck · Uploads, OneDrive storage and auto-sync</summary>
+
+<p align="center">
+  <a href="docs/screenshots/upload.svg"><img src="docs/screenshots/upload.svg" width="27%" alt="Save upload in progress"></a>
+  <a href="docs/screenshots/cloud.svg"><img src="docs/screenshots/cloud.svg" width="27%" alt="OneDrive storage by game"></a>
+  <a href="docs/screenshots/account.svg"><img src="docs/screenshots/account.svg" width="27%" alt="Automatic sync and game folders"></a>
+</p>
+</details>
+
 ## Optional automatic sync
 
 In **Account**, enable automatic sync for favorites or all games. Exclude individual games from **···** without affecting manual sync. Choose startup, manual refresh and upload on recognized game exit independently. Both sides changed or different copies without history require manual review.

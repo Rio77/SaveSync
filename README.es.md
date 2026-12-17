@@ -19,6 +19,21 @@ Sin servidores intermedios ni recopilación de datos: tus partidas viajan direct
 
 En Decky, la cabecera y la fila del juego indican cuándo se prepara, sube, descarga o verifica una partida. En **Cuenta → Actividad reciente** podés consultar las últimas 100 operaciones locales en ambos dispositivos. Las comprobaciones sin cambios son silenciosas.
 
+<p align="center">
+  <a href="docs/screenshots/windows.png"><img src="docs/screenshots/windows.png" width="64%" alt="Biblioteca y estado de las partidas en Windows"></a>
+  <a href="docs/screenshots/games.svg"><img src="docs/screenshots/games.svg" width="22%" alt="Juegos y subidas pendientes en Steam Deck"></a>
+</p>
+
+<details>
+  <summary>Más en Steam Deck · Subidas, espacio en OneDrive y sincronización automática</summary>
+
+<p align="center">
+  <a href="docs/screenshots/upload.svg"><img src="docs/screenshots/upload.svg" width="27%" alt="Subida de una partida en curso"></a>
+  <a href="docs/screenshots/cloud.svg"><img src="docs/screenshots/cloud.svg" width="27%" alt="Espacio en OneDrive por juego"></a>
+  <a href="docs/screenshots/account.svg"><img src="docs/screenshots/account.svg" width="27%" alt="Sincronización automática y carpetas de juegos"></a>
+</p>
+</details>
+
 ## Sincronización automática opcional
 
 En **Cuenta** activá la sincronización automática para favoritos o todos los juegos. Podés excluir títulos desde **···** sin perder la sincronización manual. Elegí si querés comparar al iniciar, al pulsar Actualizar o subir al cerrar un juego reconocido. Los cambios en ambos equipos y las copias distintas sin historial requieren revisión manual.
