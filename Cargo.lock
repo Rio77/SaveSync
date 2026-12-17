@@ -2440,7 +2440,6 @@ dependencies = [
  "eframe",
  "image",
  "open",
- "raw-window-handle",
  "rfd",
  "savesync-core",
  "windows-sys 0.61.2",

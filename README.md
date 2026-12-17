@@ -17,6 +17,8 @@ On-demand cross-platform game save synchronizer written in Rust for **Steam Deck
 
 No central server, no account database, no background polling — your saves go directly from your devices to your own OneDrive.
 
+Decky shows preparation, upload, download and verification in the header and game row. Open **Account → Recent activity** on either device to view the last 100 local operations. Checks without changes stay silent.
+
 ## Optional automatic sync
 
 In **Account**, enable automatic sync for favorites or all games. Exclude individual games from **···** without affecting manual sync. Choose startup, manual refresh and upload on recognized game exit independently. Both sides changed or different copies without history require manual review.

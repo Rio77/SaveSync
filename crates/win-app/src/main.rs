@@ -192,6 +192,8 @@ struct ConfigRestoreConfirm {
 }
 
 struct SaveSyncApp {
+    activity_limit: usize,
+    activity: Vec<savesync_core::activity::Entry>,
     auto:Preferences, tray:tray::Tray, paused:Arc<AtomicBool>, hidden:bool, quitting:bool,
     pending_auto:bool, closed:HashMap<String,Instant>, automated:bool,
     lang: Lang,
@@ -226,6 +228,7 @@ struct SaveSyncApp {
     app_icon_tex: Option<egui::TextureHandle>,
     refreshing_cover_ids: HashSet<String>,
     fetching_covers: bool,
+    cancel_covers: Arc<AtomicBool>,
     tx: Sender<WorkerEvent>,
     rx: Receiver<WorkerEvent>,
 }
@@ -238,19 +241,16 @@ const ACCENT: Color32 = Color32::from_rgb(56, 189, 248);
 const TEXT_MUTED: Color32 = Color32::from_rgb(148, 163, 184);
 
 impl SaveSyncApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app_icon_tex = load_app_icon_rgba().map(|(size, rgba)| {
-            let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
-            cc.egui_ctx
-                .load_texture("savesync_app_icon", color_image, egui::TextureOptions::LINEAR)
-        });
+    fn new() -> Self {
+        let app_icon_tex = None;
         let (tx, rx) = mpsc::channel();
         let manifest = Arc::new(SaveManifest::load_default());
         let auto=AppPaths::discover().and_then(|p|Preferences::load(&p)).unwrap_or_default();
-        let tray=tray::start(cc);
+        let tray=tray::start();
         let hidden=auto.minimized&&tray.available;
-        if hidden{cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));}
         let mut app = Self {
+            activity_limit:0,
+            activity:Vec::new(),
             pending_auto:auto.enabled&&auto.startup,auto,tray,paused:Arc::new(AtomicBool::new(false)),hidden,quitting:false,closed:HashMap::new(),automated:false,
             lang: detect_lang(),
             tab: Tab::Games,
@@ -277,13 +277,14 @@ impl SaveSyncApp {
             cloud_configs: None,
             config_busy: false,
             running_games: HashMap::new(),
-            last_proc_scan: Instant::now() - Duration::from_secs(10),
+            last_proc_scan: Instant::now() - TRAY_INTERVAL,
             proc_scan_in_flight: false,
             cover_paths: HashMap::new(),
             cover_textures: HashMap::new(),
             app_icon_tex,
             refreshing_cover_ids: HashSet::new(),
             fetching_covers: false,
+            cancel_covers: Arc::new(AtomicBool::new(false)),
             tx,
             rx,
         };
@@ -435,38 +436,86 @@ impl SaveSyncApp {
         self.start_next_sync_if_idle();
     }
 
-    fn background(&mut self,ctx:&egui::Context){
+    fn background(&mut self, ctx: Option<&egui::Context>) {
         use egui::ViewportCommand as V;
-        while let Ok(action)=self.tray.rx.try_recv(){
-            match action{
-                1=>{if self.hidden{self.hidden=false;self.trigger_refresh(false);}ctx.send_viewport_cmd(V::Visible(true));ctx.send_viewport_cmd(V::Minimized(false));ctx.send_viewport_cmd(V::Focus);}
-                2=>{if !self.refreshing{self.pending_auto=self.auto.enabled;self.trigger_refresh(false);}}
-                3=>{let paused=!self.paused.fetch_xor(true,Ordering::Relaxed);
-                    if paused{self.closed.clear();self.sync_queue.retain(|j|!matches!(j.kind,SyncJobKind::Automatic(_)));}
-                    tray::notify(if paused{self.tr("En pausa","Paused")}else{self.tr("Reanudado","Resumed")});}
-                4=>{self.quitting=true;ctx.send_viewport_cmd(V::Close);}
-                _=>{}
+        while let Ok(action) = self.tray.rx.try_recv() {
+            match action {
+                1 => {
+                    if self.hidden {
+                        self.hidden = false;
+                        self.trigger_refresh(false);
+                    }
+                    if let Some(ctx) = ctx {
+                        ctx.send_viewport_cmd(V::Minimized(false));
+                        ctx.send_viewport_cmd(V::Focus);
+                    }
+                }
+                2 => {
+                    if !self.refreshing {
+                        self.pending_auto = self.auto.enabled;
+                        self.trigger_refresh(false);
+                    }
+                }
+                3 => {
+                    let paused = !self.paused.fetch_xor(true, Ordering::Relaxed);
+                    if paused {
+                        self.closed.clear();
+                        self.sync_queue
+                            .retain(|j| !matches!(j.kind, SyncJobKind::Automatic(_)));
+                    }
+                    tray::notify(if paused {
+                        self.tr("En pausa", "Paused")
+                    } else {
+                        self.tr("Reanudado", "Resumed")
+                    });
+                }
+                4 => {
+                    self.quitting = true;
+                    if let Some(ctx) = ctx {
+                        ctx.send_viewport_cmd(V::Close);
+                    }
+                    return;
+                }
+                _ => {}
             }
         }
-        if self.tray.available&&self.auto.tray&&!self.quitting&&ctx.input(|i|i.viewport().close_requested()){
-            ctx.send_viewport_cmd(V::CancelClose);self.hidden=true;ctx.send_viewport_cmd(V::Visible(false));
+        // Let eframe destroy its window and OpenGL context on close.
+        if self.tray.available
+            && self.auto.tray
+            && ctx.is_some_and(|c| c.input(|i| i.viewport().close_requested()))
+        {
+            self.hidden = true;
         }
 
-        let watch=self.auto.enabled&&self.auto.exit&&!self.paused.load(Ordering::Relaxed);
-        tray::WATCH.store(watch,Ordering::Relaxed);
-        if !watch{self.closed.clear();}
-        let ready:Vec<_>=self.closed.iter().filter(|(_,at)|at.elapsed()>=Duration::from_secs(5)).map(|(id,_)|id.clone()).collect();
-        for id in ready{
-            self.closed.remove(&id);
-            if let Some(game)=self.games.iter().find(|g|g.game_id==id).cloned(){self.auto_queue(game,true);}
+        let watch = self.auto.enabled && self.auto.exit && !self.paused.load(Ordering::Relaxed);
+        tray::WATCH.store(watch, Ordering::Relaxed);
+        if !watch {
+            self.closed.clear();
         }
-        if !self.closed.is_empty(){ctx.request_repaint_after(Duration::from_secs(1));}
+        let ready: Vec<_> = self
+            .closed
+            .iter()
+            .filter(|(_, at)| at.elapsed() >= Duration::from_secs(5))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ready {
+            self.closed.remove(&id);
+            if let Some(game) = self.games.iter().find(|g| g.game_id == id).cloned() {
+                self.auto_queue(game, true);
+            }
+        }
+        if !self.closed.is_empty() {
+            if let Some(ctx) = ctx {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
     }
 
     fn trigger_scan_running(&mut self) {
         if self.proc_scan_in_flight || self.games.is_empty() {
             return;
         }
+        tray::DIRTY.store(false,Ordering::Relaxed);
         self.proc_scan_in_flight = true;
         self.last_proc_scan = Instant::now();
         let games = self.games.clone();
@@ -576,7 +625,8 @@ impl SaveSyncApp {
         thread::spawn(move || {
             let res = (|| -> Result<SyncOutcome, String> {
                 let paths = AppPaths::discover().map_err(|e| e.to_string())?;
-                match job.kind {
+                let name=job.game.name.clone();
+                savesync_core::activity::track(&paths,&game_id,&name,matches!(job.kind,SyncJobKind::Automatic(_)),matches!(job.kind,SyncJobKind::Restore),||match job.kind {
                     SyncJobKind::Automatic(exit)=>{
                         let drive=OneDriveClient::new(&paths).map_err(|e|e.to_string())?;
                         savesync_core::sync::unattended(&paths,&drive,&job.game,exit,||
@@ -592,7 +642,7 @@ impl SaveSyncApp {
                     SyncJobKind::Restore => {
                         restore_game_backup(&paths, &job.game).map_err(|e| e.to_string())
                     }
-                }
+                })
             })();
             let _ = tx.send(WorkerEvent::SyncJobDone { game_id, res });
         });
@@ -837,11 +887,14 @@ impl SaveSyncApp {
             return;
         }
         self.fetching_covers = true;
+        self.cancel_covers = Arc::new(AtomicBool::new(false));
+        let cancel = self.cancel_covers.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
             if let (Ok(paths), Ok(client)) = (AppPaths::discover(), build_http_client()) {
                 let steam = SteamEnvironment::discover();
                 for rec in missing {
+                    if cancel.load(Ordering::Relaxed) {break;}
                     let found = ensure_cover_cached(&client, &paths, &steam, &rec, false);
                     if found.is_some() {
                         let _ = tx.send(WorkerEvent::CoverReady {
@@ -943,9 +996,12 @@ impl SaveSyncApp {
                     }
                     let visible = self.games.iter().filter(|g| !g.is_hidden).count();
                     self.status_line = format!("{}: {visible}", self.tr("Juegos listos", "Games ready"));
-                    self.last_proc_scan = Instant::now() - Duration::from_secs(10);
+                    self.last_proc_scan = Instant::now() - TRAY_INTERVAL;
                 }
                 WorkerEvent::SyncJobDone { game_id, res } => {
+                    if self.activity_limit>0{
+                        if let Ok(p)=AppPaths::discover(){self.activity=savesync_core::activity::recent(&p);}
+                    }
                     self.active_sync_id = None;
                     if self.automated&&self.auto.notify{
                         match &res{
@@ -1152,16 +1208,28 @@ fn apply_modern_theme(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-impl eframe::App for SaveSyncApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+const TRAY_INTERVAL: Duration = Duration::from_secs(60);
+
+impl SaveSyncApp {
+    fn tick(&mut self, ctx: Option<&egui::Context>) -> Option<Duration> {
         self.background(ctx);
+        if self.quitting {
+            return None;
+        }
         self.poll_worker();
-        let watch=tray::WATCH.load(Ordering::Relaxed);
-        let interval=Duration::from_secs(if self.hidden{15}else{3});
+        let watch = tray::WATCH.load(Ordering::Relaxed);
+        let interval = if self.hidden {
+            TRAY_INTERVAL
+        } else {
+            Duration::from_secs(3)
+        };
         if !self.games.is_empty()
             && !self.proc_scan_in_flight
-            && (!self.hidden||watch)
-            && (self.last_proc_scan.elapsed()>=interval||(watch&&self.last_proc_scan.elapsed()>=Duration::from_secs(1)&&tray::DIRTY.swap(false,Ordering::Relaxed)))
+            && (!self.hidden || watch)
+            && (self.last_proc_scan.elapsed() >= interval
+                || (watch
+                    && self.last_proc_scan.elapsed() >= Duration::from_secs(1)
+                    && tray::DIRTY.load(Ordering::Relaxed)))
         {
             self.trigger_scan_running();
         }
@@ -1172,18 +1240,21 @@ impl eframe::App for SaveSyncApp {
             || self.config_busy
             || !self.refreshing_cover_ids.is_empty()
         {
-            ctx.request_repaint_after(Duration::from_millis(120));
-        } else if self.proc_scan_in_flight {ctx.request_repaint_after(Duration::from_millis(250));
-        } else if !self.games.is_empty()&&(!self.hidden||watch) {
-            ctx.request_repaint_after(interval);
+            Some(Duration::from_millis(if self.hidden { 350 } else { 120 }))
+        } else if self.proc_scan_in_flight {
+            Some(Duration::from_millis(250))
+        } else if !self.closed.is_empty() {
+            Some(Duration::from_millis(500))
+        } else if !self.games.is_empty() && (!self.hidden || watch) {
+            Some(interval.saturating_sub(self.last_proc_scan.elapsed()))
+        } else {
+            None
         }
+    }
 
-        // Winit suppresses scheduled redraws of a hidden Win32 window.
-        self.tray.schedule(if self.quitting{Some(60)}else if !self.hidden{None}
-            else if self.refreshing||self.proc_scan_in_flight||self.active_sync_id.is_some()||self.fetching_covers||self.config_busy||self.auth_cancel.is_some()||!self.refreshing_cover_ids.is_empty(){Some(350)}
-            else if !self.closed.is_empty(){Some(500)}
-            else if watch{Some(15000)}else{None});
-        if self.hidden{return;}
+    fn draw(&mut self,ctx:&egui::Context){
+        if let Some(delay)=self.tick(Some(ctx)){ctx.request_repaint_after(delay);}
+        if self.hidden||self.quitting{return;}
         apply_modern_theme(ctx);
 
         let connected = self.auth.as_ref().is_some_and(|a| a.connected);
@@ -2334,6 +2405,28 @@ impl SaveSyncApp {
             return;
         };
         egui::ScrollArea::vertical().show(ui, |ui| {
+        if ui.button(self.tr("Actividad reciente", "Recent activity")).clicked(){
+            if let Ok(p)=AppPaths::discover(){self.activity=savesync_core::activity::recent(&p);self.activity_limit=20;}
+        }
+        if self.activity_limit>0{
+            if self.activity.is_empty(){ui.label(self.tr("Sin actividad","No activity"));}
+            if ui.small_button(self.tr("Cerrar historial","Close history")).clicked(){self.activity.clear();self.activity_limit=0;}
+            for row in self.activity.iter().take(self.activity_limit){
+                let title=match row.result.as_str(){
+                    "uploaded"=>self.tr("Subida","Uploaded"),
+                    "downloaded"=>self.tr("Descarga","Downloaded"),
+                    "restored"=>self.tr("Restaurada","Restored"),
+                    "conflict"=>self.tr("Conflicto","Conflict"),
+                    "paused"=>self.tr("En pausa","Paused"),
+                    "unverified"=>self.tr("Sin verificar","Unverified"),
+                    "cloud_error"=>self.tr("Error de nube","Cloud error"),
+                    "invalid"=>self.tr("Copia no válida","Invalid save"),
+                    _=>"Error",
+                };
+                ui.label(format!("{} · {} · {} · {} · {} · {:.1} s",row.name,title,if row.automatic{"Auto"}else{"Manual"},fmt_age(row.at,self.es()),fmt_bytes(row.bytes),row.duration_ms as f64/1000.0));
+            }
+            if self.activity.len()>self.activity_limit&&ui.small_button(self.tr("Ver más","Show more")).clicked(){self.activity_limit+=20;}
+        }
         let old=self.auto.clone();
         let es=self.es();
         ui.heading(if es{"Sincronización automática"}else{"Automatic sync"});
@@ -2555,19 +2648,66 @@ impl SaveSyncApp {
     }
 }
 
-fn main() -> eframe::Result<()> {
-    if !tray::single(){return Ok(())}
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([920.0, 640.0]);
-    if let Some(icon) = load_window_icon() {
-        viewport = viewport.with_icon(Arc::new(icon));
+// The synchronization queue and tray live across separate graphics sessions.
+struct Window(std::rc::Rc<std::cell::RefCell<SaveSyncApp>>);
+impl eframe::App for Window {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.0.borrow_mut().draw(ctx);
     }
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-    eframe::run_native(
-        "SaveSync",
-        options,
-        Box::new(|cc| Ok(Box::new(SaveSyncApp::new(cc)))),
-    )
+}
+
+fn main() -> eframe::Result<()> {
+    if !tray::single() {
+        return Ok(());
+    }
+    let state = std::rc::Rc::new(std::cell::RefCell::new(SaveSyncApp::new()));
+    loop {
+        while state.borrow().hidden {
+            let delay = state.borrow_mut().tick(None);
+            if state.borrow().quitting {
+                return Ok(());
+            }
+            if !state.borrow().hidden {
+                break;
+            }
+            match delay {
+                Some(timeout) => thread::park_timeout(timeout),
+                None => thread::park(),
+            }
+        }
+        let mut viewport = egui::ViewportBuilder::default().with_inner_size([920.0, 640.0]);
+        if let Some(icon) = load_window_icon() {
+            viewport = viewport.with_icon(Arc::new(icon));
+        }
+        let shared = state.clone();
+        eframe::run_native(
+            "SaveSync",
+            eframe::NativeOptions {
+                viewport,
+                run_and_return: true,
+                ..Default::default()
+            },
+            Box::new(move |cc| {
+                tray::attach(Some(cc.egui_ctx.clone()));
+                shared.borrow_mut().app_icon_tex = load_app_icon_rgba().map(|(size, rgba)| {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                    cc.egui_ctx.load_texture(
+                        "savesync_app_icon",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                Ok(Box::new(Window(shared)))
+            }),
+        )?;
+        tray::attach(None);
+        tray::finish_window();
+        let mut app = state.borrow_mut();
+        if app.quitting || !app.hidden {
+            return Ok(());
+        }
+        app.cancel_covers.store(true, Ordering::Relaxed);
+        app.cover_textures = HashMap::new();
+        app.app_icon_tex = None;
+    }
 }

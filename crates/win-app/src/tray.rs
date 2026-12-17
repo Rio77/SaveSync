@@ -14,15 +14,22 @@ use windows_sys::Win32::{
 pub static SUSPENDED: AtomicBool = AtomicBool::new(false);
 pub static WATCH: AtomicBool = AtomicBool::new(false);
 pub static DIRTY: AtomicBool = AtomicBool::new(false);
-static MAIN: OnceLock<usize> = OnceLock::new();
+static OWNER: OnceLock<std::thread::Thread> = OnceLock::new();
+static CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
+
+pub fn attach(ctx: Option<egui::Context>) {
+    *CTX.lock().unwrap() = ctx;
+}
+
 fn wake() {
-    if let Some(h) = MAIN.get() {
-        unsafe {
-            PostMessageW(*h as HWND, WM_PAINT, 0, 0);
-        }
+    let ctx = CTX.lock().unwrap().clone();
+    if let Some(ctx) = ctx {
+        ctx.request_repaint();
+    }
+    if let Some(thread) = OWNER.get() {
+        thread.unpark();
     }
 }
-static CTX: OnceLock<egui::Context> = OnceLock::new();
 static SEND: OnceLock<mpsc::Sender<usize>> = OnceLock::new();
 const CALLBACK: u32 = WM_APP + 8;
 fn wide(s: &str) -> Vec<u16> {
@@ -75,9 +82,6 @@ unsafe extern "system" fn event(
                 1100,
                 None,
             );
-        }
-        if let Some(ctx) = CTX.get() {
-            ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
 }
@@ -132,12 +136,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             KillTimer(hwnd, w);
             wake();
         }
-        WM_APP => {
-            KillTimer(hwnd, 1);
-            if w > 0 {
-                SetTimer(hwnd, 1, w as u32, None);
-            }
-        }
         WM_POWERBROADCAST => {
             if w == 4 {
                 SUSPENDED.store(true, Ordering::Relaxed);
@@ -158,13 +156,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         if let Some(tx) = SEND.get() {
             let _ = tx.send(cmd);
         }
-        if let Some(ctx) = CTX.get() {
-            if cmd == 1 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            }
-            ctx.request_repaint();
-            wake();
-        }
+        wake();
     }
     0
 }
@@ -172,17 +164,6 @@ pub struct Tray {
     pub rx: mpsc::Receiver<usize>,
     pub available: bool,
     hwnd: usize,
-    waiting: bool,
-}
-impl Tray {
-    pub fn schedule(&mut self, delay: Option<usize>) {
-        if self.available && (delay.is_some() || self.waiting) {
-            unsafe {
-                PostMessageW(self.hwnd as HWND, WM_APP, delay.unwrap_or(0), 0);
-            }
-            self.waiting = delay.is_some();
-        }
-    }
 }
 impl Drop for Tray {
     fn drop(&mut self) {
@@ -193,17 +174,11 @@ impl Drop for Tray {
         }
     }
 }
-pub fn start(cc: &eframe::CreationContext) -> Tray {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    if let Ok(window) = cc.window_handle() {
-        if let RawWindowHandle::Win32(handle) = window.as_raw() {
-            let _ = MAIN.set(handle.hwnd.get() as usize);
-        }
-    }
-    let ctx = &cc.egui_ctx;
+pub fn start() -> Tray {
+    let _ = OWNER.set(std::thread::current());
     let (tx, rx) = mpsc::channel();
     let _ = SEND.set(tx);
-    let _ = CTX.set(ctx.clone());
+
     let (ready, wait) = mpsc::channel();
     std::thread::spawn(move || unsafe {
         let class = wide("SaveSyncTray");
@@ -264,6 +239,17 @@ pub fn start(cc: &eframe::CreationContext) -> Tray {
         rx,
         available: hwnd != 0,
         hwnd,
-        waiting: false,
+    }
+}
+
+// Winit posts a deferred destroy message to the UI thread. Dispatch it before
+// parking that thread so Windows can release the window and graphics surfaces.
+pub fn finish_window() {
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
     }
 }

@@ -1,3 +1,5 @@
+import {subscribeProgress,label,beginBatch,endBatch} from "./activity";
+import {spanish} from "./i18n";
 import React,{useState,useEffect} from "react";
 import {callable,toaster} from "@decky/api";
 import {Router,ToggleField,PanelSection,PanelSectionRow} from "@decky/ui";
@@ -64,26 +66,35 @@ export function automate(event:"startup"|"refresh"|"exit",id?:number){
   else if(!games.length)remember(await background(false));
   const targets=games.filter(g=>eligible(g)&&(id===undefined||runtimeMatches(g,id)));
   if(!targets.length||!(await getStatus()).connected)return;
-  for(const g of targets){
+  const multiple=targets.filter(g=>event==="exit"||["upload","download"].includes(g.planned_direction)).length>1;
+  let completed=0;
+  beginBatch(multiple);
+  try{for(const g of targets){
     if(stopped||running()||!prefs.enabled||!prefs[event])break;
     if(!eligible(g))continue;
     if(event!=="exit" && !["upload","download"].includes(g.planned_direction)){
-      if(prefs.notify && (g.planned_direction==="conflict"||g.planned_direction==="unverified")&&g.remote)toast(g.name+" · "+g.planned_direction);
+      if(prefs.notify && (g.planned_direction==="conflict"||g.planned_direction==="unverified")&&g.remote)toast(g.name+" · "+label(g.planned_direction));
       continue;
     }
     await block(running());
     if(stopped||running())break;
     const out=await transfer(g.game_id,g.save_path!,g.name,event,event==="exit"?"upload":g.planned_direction);
     if("error" in out){if(prefs.notify&&!["Unchanged","No save"].includes(out.error))toast(g.name+" · "+out.error);continue}
-    if(prefs.notify&&out.direction!=="up_to_date")toast(g.name+" · "+out.message);
+    if(out.replaced)completed++;
+    if(prefs.notify&&out.direction!=="up_to_date"&&(!multiple||!out.replaced))
+      toast(g.name+" · "+label(out.replaced?out.direction+"ed":out.direction));
     games=games.map(item=>item.game_id===g.game_id?{...item,local:out.local,remote:out.remote,backup:out.backup,planned_direction:out.next_direction}:item);
     window.dispatchEvent(new CustomEvent("savesync-games",{detail:out}));
+  }}finally{
+    endBatch();
+    if(multiple&&completed&&prefs?.notify)toast((spanish()?"Partidas sincronizadas · ":"Saves synced · ")+completed);
   }
  }).catch(e=>{if(prefs?.notify)toast(String(e))});
  return queue;
 }
 export function start(){
  stopped=false;
+ const unsubscribe=subscribeProgress(()=>prefs?.notify??true);
  let sub:{unregister:()=>void}|undefined;
  const current=currentId();
  try{
@@ -107,5 +118,5 @@ export function start(){
      const list=await background(prefs.startup);if(!games.length)remember(list);await automate("startup");
    }
  })().catch(console.warn);
- return ()=>{stopped=true;sub?.unregister();timers.forEach(t=>window.clearTimeout(t));timers.clear();sessions.clear();void block(true).catch(console.warn)};
+ return ()=>{unsubscribe();stopped=true;sub?.unregister();timers.forEach(t=>window.clearTimeout(t));timers.clear();sessions.clear();void block(true).catch(console.warn)};
 }

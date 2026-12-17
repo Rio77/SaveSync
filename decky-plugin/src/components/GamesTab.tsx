@@ -1,3 +1,4 @@
+import {useProgress,label} from "../activity";
 import {exclusion} from "../automatic";
 import React, { useMemo, useState } from "react";
 import { FileSelectionType, openFilePicker, toaster } from "@decky/api";
@@ -95,6 +96,7 @@ export const GamesTab: React.FC<Props> = ({
   onRefreshCover,
 }) => {
   const { isEs, T } = useI18n();
+  const progress=useProgress();
   const [filterMode, setFilterMode] = useState<"all" | "pending" | "nopath">("all");
   const [sortMode, setSortMode] = useState<"smart" | "az" | "recent">("smart");
 
@@ -194,7 +196,7 @@ export const GamesTab: React.FC<Props> = ({
   };
 
   const handlePrimaryPress = (game: GameRecord) => {
-    const thisSyncBusy = activeSyncId === game.game_id || queuedSet.has(game.game_id);
+    const thisSyncBusy = (activeSyncId === game.game_id || progress?.id===game.game_id) || queuedSet.has(game.game_id);
     if (!game.save_path) {
       void pickManualFolder(game);
       return;
@@ -253,7 +255,7 @@ export const GamesTab: React.FC<Props> = ({
 
   const openGameMenu = (game: GameRecord) => {
     const hasSaveDir = Boolean(game.save_path);
-    const thisSyncBusy = activeSyncId === game.game_id || queuedSet.has(game.game_id);
+    const thisSyncBusy = (activeSyncId === game.game_id || progress?.id===game.game_id) || queuedSet.has(game.game_id);
     const items: ActionMenuItem[] = [
       {...exclusion(game,isEs),icon:<FaSync size={11}/>},
       {
@@ -405,6 +407,9 @@ export const GamesTab: React.FC<Props> = ({
 
   return (
     <PanelSection>
+      {progress&&<PanelSectionRow><div className="ss-card" role="status" style={{fontSize:12,overflowWrap:"anywhere"}}>
+        <FaSync className="ss-spin"/> {label(progress.stage)} · {progress.name}
+      </div></PanelSectionRow>}
       {(!connected || gameRoots.length === 0) && (
         <PanelSectionRow>
           <div className="ss-card" style={{ borderColor: "rgba(56,189,248,0.28)" }}>
@@ -615,11 +620,13 @@ export const GamesTab: React.FC<Props> = ({
         <div style={{ display: "flex", flexDirection: "column", gap: "6px", paddingTop: "3px" }}>
           {visibleGames.map((game) => {
             const running = isRunningMatch(game);
-            const isSyncingThis = activeSyncId === game.game_id;
+            const isSyncingThis = (activeSyncId === game.game_id || progress?.id===game.game_id);
             const isQueued = queuedSet.has(game.game_id);
             const coverSrc = covers[game.game_id];
 
-            const dirMeta = isQueued
+            const dirMeta = progress?.id===game.game_id
+              ? {label:label(progress.stage),color:"#93c5fd",bg:"#1e3a5f",icon:<FaSync className="ss-spin" size={9}/>}
+              : isQueued
               ? { label: T.queuedBadge, color: "#fde047", bg: "rgba(234,179,8,0.18)", icon: <FaClock size={8} /> }
               : game.planned_direction === "up_to_date"
                 ? { label: T.statusUpToDate, color: "#86efac", bg: "rgba(34,197,94,0.18)", icon: <FaCheck size={8} /> }

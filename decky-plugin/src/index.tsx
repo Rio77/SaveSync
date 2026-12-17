@@ -1,3 +1,4 @@
+import {Activity,label} from "./activity";
 import {AutoPanel,start,automate,remember} from "./automatic";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { tabsHook, toaster } from "@decky/api";
@@ -325,7 +326,7 @@ const Content: React.FC = () => {
             )
           );
           if (job.restore) await refresh(false);
-          toaster.toast({ title: out.name, body: out.message });
+          toaster.toast({ title: out.name, body: label(job.restore?"restored":out.replaced?out.direction+"ed":out.direction) });
         } catch (e) {
           toaster.toast({ title: job.game.name, body: String(e) });
         }
@@ -610,7 +611,7 @@ const Content: React.FC = () => {
           }}
         />
       ) : (
-        <><AutoPanel/><AccountTab
+        <><AutoPanel/><Activity/><AccountTab
           auth={auth}
           gameRoots={auth?.game_roots ?? []}
           hiddenGames={games.filter((g) => Boolean(g.is_hidden))}

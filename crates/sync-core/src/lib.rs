@@ -10,3 +10,4 @@ pub mod snapshot;
 pub mod steam;
 pub mod sync;
 pub mod automatic;
+pub mod activity;

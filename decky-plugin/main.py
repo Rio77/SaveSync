@@ -36,6 +36,7 @@ class Plugin:
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             raise RuntimeError("SaveSync requires an unprivileged Decky session")
         self._sync_lock = threading.Lock()
+        self._progress = None
         self._cfg_lock = threading.Lock()
         self._auth_proc: subprocess.Popen[str] | None = None
         self._auth_lock = threading.Lock()
@@ -193,11 +194,64 @@ class Plugin:
     async def scan_games(self) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._run_core, "scan", timeout=60)
 
+    async def activity(self):
+        return await asyncio.to_thread(self._run_core, "activity", timeout=10)
+
+    async def current_progress(self):
+        return self._progress
+
+    async def _publish(self, progress):
+        self._progress = progress
+        if hasattr(decky, "emit"):
+            try:
+                await decky.emit("savesync_progress", progress)
+            except Exception:
+                decky.logger.warning("Could not deliver SaveSync progress")
+
+    def _stream_job(self, args, timeout, loop):
+        def field(flag):
+            return args[args.index(flag) + 1] if flag in args else ""
+
+        def publish(stage):
+            event = dict(id=field("--game"), name=field("--name") or field("--game"),
+                         stage=stage, automatic="--automatic" in args) if stage else None
+            asyncio.run_coroutine_threadsafe(self._publish(event), loop)
+
+        with self._sync_lock:
+            env = dict(self._core_env(), SAVESYNC_STREAM="1")
+            with subprocess.Popen([str(self._core_bin()), *args], env=env, text=True,
+                                  encoding="utf8", errors="replace", stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT) as proc:
+                timer = threading.Timer(timeout, proc.kill)
+                timer.start()
+                result = None
+                try:
+                    for line in proc.stdout:
+                        try:
+                            item = json.loads(line)
+                        except ValueError:
+                            continue
+                        if not isinstance(item, dict):
+                            continue
+                        if "stage" in item:
+                            publish(item["stage"])
+                        elif "direction" in item or "error" in item:
+                            result = item
+                    code = proc.wait()
+                    if not timer.is_alive():
+                        return {"error": "Save operation timed out"}
+                    if result and (code == 0 or "error" in result):
+                        return result
+                    return {"error": "Save transfer failed"}
+                finally:
+                    timer.cancel()
+                    publish(None)
+
     async def _run_save_job(self, args: list[str], timeout: int) -> dict[str, Any]:
         # Decky masks uncaught backend exceptions as "Python exception".
         try:
             return await asyncio.to_thread(
-                self._run_core, *args, timeout=timeout, lock_kind="sync"
+                self._stream_job, args, timeout, asyncio.get_running_loop()
             )
         except subprocess.TimeoutExpired:
             return {"error": "Save operation timed out"}

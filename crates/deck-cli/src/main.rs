@@ -54,7 +54,9 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
     let paths = AppPaths::discover()?;
     let drive = OneDriveClient::new(&paths)?;
 
+    if env::var_os("SAVESYNC_STREAM").is_some(){savesync_core::activity::enable_stream();}
     match cmd {
+        "activity"=>Ok(serde_json::to_value(savesync_core::activity::recent(&paths))?),
         "status" => {
             let auth_url = fs::read_to_string(&paths.auth_url_path)
                 .ok()
@@ -185,10 +187,10 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                     .find(|g| g.game_id == game_id)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Game not found"))?
             };
-            let outcome = if let Some(event)=flag_val(args,"--automatic"){
+            let outcome = savesync_core::activity::track(&paths,&rec.game_id,&rec.name,flag_val(args,"--automatic").is_some(),false,||if let Some(event)=flag_val(args,"--automatic"){
                 let blocked=paths.data_dir.join("game.active");
-                savesync_core::sync::unattended(&paths,&drive,&rec,event=="exit",||matches!(blocked.try_exists(),Ok(false)))?
-            } else { sync_single_game(&paths, &drive, &rec, mode)? };
+                savesync_core::sync::unattended(&paths,&drive,&rec,event=="exit",||matches!(blocked.try_exists(),Ok(false)))
+            } else { sync_single_game(&paths, &drive, &rec, mode) })?;
             Ok(serde_json::to_value(outcome)?)
         }
         "sync-all" => {
@@ -244,7 +246,7 @@ fn run(args: &[String]) -> io::Result<serde_json::Value> {
                     .find(|g| g.game_id == game_id)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Game not found"))?
             };
-            let outcome = restore_game_backup(&paths, &rec)?;
+            let outcome = savesync_core::activity::track(&paths,&rec.game_id,&rec.name,false,true,||restore_game_backup(&paths,&rec))?;
             Ok(serde_json::to_value(outcome)?)
         }
         "delete-backup" => {

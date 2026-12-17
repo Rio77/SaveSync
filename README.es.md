@@ -17,6 +17,8 @@ Sincronizador multiplataforma bajo demanda de partidas guardadas escrito en Rust
 
 Sin servidores intermedios ni recopilación de datos: tus partidas viajan directamente entre tus equipos y tu propio OneDrive.
 
+En Decky, la cabecera y la fila del juego indican cuándo se prepara, sube, descarga o verifica una partida. En **Cuenta → Actividad reciente** podés consultar las últimas 100 operaciones locales en ambos dispositivos. Las comprobaciones sin cambios son silenciosas.
+
 ## Sincronización automática opcional
 
 En **Cuenta** activá la sincronización automática para favoritos o todos los juegos. Podés excluir títulos desde **···** sin perder la sincronización manual. Elegí si querés comparar al iniciar, al pulsar Actualizar o subir al cerrar un juego reconocido. Los cambios en ambos equipos y las copias distintas sin historial requieren revisión manual.

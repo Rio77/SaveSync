@@ -16,4 +16,3 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal"] }
 savesync-core = { path = "../sync-core" }
 windows-sys = { version="0.61", features=["Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_UI_Accessibility","Win32_System_LibraryLoader","Win32_Graphics_Gdi","Win32_System_Threading","Win32_Security"] }
 winreg = "0.55"
-raw-window-handle = "0.6"

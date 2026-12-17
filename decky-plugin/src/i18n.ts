@@ -265,3 +265,5 @@ export function formatAge(ms: number, isEs: boolean): string {
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`;
   return `${Math.floor(diffSec / 86400)}d`;
 }
+
+export const spanish = () => currentEs;

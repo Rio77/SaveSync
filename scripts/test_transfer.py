@@ -1,4 +1,5 @@
 """Exercise the actual CLI and bundled rclone without an account or network."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,45 @@ def round_trip(core, root):
     pc, deck = root / "PC saves", root / "Deck saves"
     pc.mkdir()
     deck.mkdir()
+    # Test real Decky bridge events with the bundled core and an isolated cloud.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "decky-plugin"))
+    import main as bridge
+
+    class TestPlugin(bridge.Plugin):
+        def _core_env(self):
+            return env
+
+        def _core_bin(self):
+            return core
+
+    async def test_progress():
+        plugin = TestPlugin()
+        events = []
+
+        async def emit(name, event):
+            assert name == "savesync_progress"
+            events.append(event["stage"] if event else None)
+
+        bridge.decky.emit = emit
+        game = "custom_progress"
+        (pc / "slot.sav").write_bytes(b"progress")
+        out = await plugin.automatic_game(game, str(pc), "Demo", "exit", "upload")
+        assert out.get("replaced"), out
+        assert events == ["checking", "preparing", "upload", None], events
+        events.clear()
+        out = await plugin.automatic_game(game, str(pc), "Demo", "exit", "upload")
+        assert out.get("error") == "Unchanged" and "upload" not in events
+        events.clear()
+        out = await plugin.sync_game(game, "force_download", str(deck), "Demo")
+        assert out.get("replaced"), out
+        assert events == ["checking", "download", "verifying", None], events
+        assert await plugin.current_progress() is None
+        entries = await plugin.activity()
+        assert [e["result"] for e in entries] == ["downloaded", "uploaded"]
+        assert not entries[0]["automatic"] and entries[1]["automatic"]
+        assert str(root) not in json.dumps(entries)
+
+    asyncio.run(test_progress())
     (pc / "slot.sav").write_bytes(b"PC")
     (deck / "slot.sav").write_bytes(b"old")
     auto = ("sync", "--game", "steam_810", "--save-path", str(pc), "--automatic", "exit")

@@ -291,6 +291,7 @@ pub fn sync_guarded<B: CloudBackend>(
                 .staging_dir
                 .join(format!("{}.upload.tar.gz", record.game_id));
             let _ = fs::remove_file(&staged_archive);
+            crate::activity::stage("preparing");
             let packed = pack_selected(&save_dir, &staged_archive, state.selected.as_ref())?;
             if local.as_ref() != Some(&packed) {
                 let _ = fs::remove_file(&staged_archive);
@@ -313,6 +314,7 @@ pub fn sync_guarded<B: CloudBackend>(
                 selected_files: state.selected.clone(),
             };
             let up_res = guard().and_then(|_| {
+                crate::activity::stage("upload");
                 backend.upload_snapshot(&record.game_id, &staged_archive, &remote_manifest)
             });
             let _ = fs::remove_file(&staged_archive);
@@ -336,6 +338,7 @@ pub fn sync_guarded<B: CloudBackend>(
                 .staging_dir
                 .join(format!("{}.download.tar.gz", record.game_id));
             let _ = fs::remove_file(&staged_archive);
+            crate::activity::stage("download");
             let dl_res = backend.download_snapshot(&record.game_id, &staged_archive);
             if let Err(e) = dl_res {
                 let _ = fs::remove_file(&staged_archive);
@@ -357,6 +360,7 @@ pub fn sync_guarded<B: CloudBackend>(
                 }
                 (a, b) => a.or(b),
             };
+            crate::activity::stage("verifying");
             let backup_res = guard().and_then(|_| {
                 apply_checked_archive(
                     paths,
