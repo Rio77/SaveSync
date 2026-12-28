@@ -98,7 +98,7 @@ Mientras Eden esté abierto se bloquean las transferencias de sus juegos. La sin
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
 
-## Pruebas de emuladores en 1.6.0
+## Pruebas de emuladores en 1.6.1
 
 - La biblioteca muestra una plataforma por cada emulador con juegos visibles. Yuzu y Ryujinx consultan el catálogo local de Switch. En Ryujinx la detección se limita a partidas con ExtraData0 y datos en la carpeta 0. En PPSSPP, RPCS3 y Vita3K se intenta leer el título de PARAM.SFO. Cemu, Citra y Azahar usan el identificador de la carpeta.
 - RetroArch, mGBA y melonDS buscan archivos de guardado en saves. PCSX2, DuckStation y Dolphin buscan tarjetas en memcards o GC. Dolphin admite también archivos GCI individuales. Se prueban ubicaciones convencionales de usuario y subcarpetas del emulador en las raíces configuradas. Las rutas personalizadas, enlaces y distribuciones portátiles pueden no detectarse.

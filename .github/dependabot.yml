@@ -3,12 +3,45 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    groups:
+      compatible-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Pre-1.0 minor bumps can require API migrations.
+      - dependency-name: "eframe"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "rfd"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "windows-sys"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "winreg"
+        update-types: ["version-update:semver-minor"]
   - package-ecosystem: "npm"
     directory: "/decky-plugin"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    groups:
+      compatible-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    groups:
+      compatible-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

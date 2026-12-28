@@ -15,4 +15,4 @@ sha2 = "0.10"
 tar = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_System_Com"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_System_Com"] }

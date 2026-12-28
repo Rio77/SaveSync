@@ -98,7 +98,7 @@ Transfers are blocked while Eden is detected running. Sync on exit depends on de
 
 Eden · [TitleDB](https://github.com/blawar/titledb) · US.en.json → data/eden-names.tsv.gz (ID + title).
 
-## Emulator preview in 1.6.0
+## Emulator preview in 1.6.1
 
 Each detected emulator has a platform filter. SaveSync checks conventional user locations for Yuzu, Ryujinx (ExtraData0 with data in folder 0), PPSSPP, RPCS3, Vita3K, Cemu, Citra, Azahar, RetroArch, mGBA, melonDS, PCSX2, DuckStation and Dolphin. Portable, linked and custom layouts may require additional support.
 
