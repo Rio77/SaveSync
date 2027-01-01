@@ -14,11 +14,11 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@types/webpack": "^5.28.5",
-    "rollup": "^4.29.1",
+    "rollup": "^4.71.1",
     "typescript": "^5.7.3",
     "@rollup/plugin-typescript": "^12.4.0",
     "@rollup/plugin-node-resolve": "^15.3.1",
-    "rollup-plugin-external-globals": "^0.11.0",
+    "rollup-plugin-external-globals": "^0.13.0",
     "@rollup/plugin-replace": "^5.0.7"
   },
   "dependencies": {
